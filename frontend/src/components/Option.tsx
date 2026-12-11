@@ -27,6 +27,7 @@ export function OptionButton({ state, className, ...props }: ComponentProps<'but
   return (
     <button
       type="button"
+      data-choice
       className={cn(
         optionStyles({ state }),
         'cursor-pointer hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50',

@@ -17,6 +17,7 @@ import { SetProgress } from '../components/Sets'
 import { WordCard } from '../components/WordCard'
 import { YourSentence } from '../components/YourSentence'
 import { useCoachPage } from '../lib/coach'
+import { useEnterKey } from '../lib/keys'
 import { api, ApiError } from '../lib/api'
 import { FOCUSES, FORMATS, PREFS_EVENT, savedFocus, savedFormat, saveStudyPrefs } from '../lib/prefs'
 import type { AnswerResult, StudyFocus, StudyFormat, StudyItem, WordSet } from '../lib/types'
@@ -101,16 +102,8 @@ export default function Study() {
     }
   }
 
-  useEffect(() => {
-    if (phase.kind !== 'result') return
-    const onKey = (e: KeyboardEvent) => {
-      // Enter moves on, unless it's sending a message to the tutor.
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
-      if (e.key === 'Enter' && !typing) loadNext()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [phase.kind, loadNext])
+  // Enter moves on, unless it's sending a message to the coach.
+  useEnterKey(loadNext, phase.kind === 'result')
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { api, ApiError } from '../lib/api'
 import { useCoach, useCoachPage } from '../lib/coach'
 import { useConfig } from '../lib/config'
+import { useEnterKey } from '../lib/keys'
 import type {
   PracticeItem,
   PracticeKind,
@@ -99,12 +100,7 @@ export default function Practice() {
     api.practiceSummary().then(setSummary).catch(() => setSummary(null))
   }, [phase.kind])
 
-  useEffect(() => {
-    if (phase.kind !== 'result') return
-    const onKey = (e: KeyboardEvent) => e.key === 'Enter' && loadNext(kind)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [phase.kind, kind, loadNext])
+  useEnterKey(() => loadNext(kind), phase.kind === 'result')
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -236,6 +232,7 @@ function FormatQuestion(props: QuestionProps) {
   const [response, setResponse] = useState<PracticeResponse | null>(null)
   const { clue, busy, hint, submit: send } = useAnswering(props)
   const submit = () => response && send(response)
+  useEnterKey(submit, !!response && !busy)
 
   return (
     <Card>
@@ -248,6 +245,7 @@ function FormatQuestion(props: QuestionProps) {
           <HintButton used={!!clue} disabled={busy} onHint={hint} />
           <Button disabled={!response || busy} onClick={submit}>
             Check answer
+            <kbd className="font-sans text-xs opacity-60">Enter</kbd>
           </Button>
         </div>
       </CardContent>
@@ -286,6 +284,7 @@ function BlankQuestion(props: QuestionProps) {
   }
 
   const submit = () => send({ selected: selected as number[] })
+  useEnterKey(submit, complete && !busy)
 
   return (
     <Card>
@@ -353,6 +352,7 @@ function BlankQuestion(props: QuestionProps) {
           <HintButton used={!!clue} disabled={busy} onHint={hint} />
           <Button disabled={!complete || busy} onClick={submit}>
             Check answer
+            <kbd className="font-sans text-xs opacity-60">Enter</kbd>
           </Button>
         </div>
       </CardContent>
