@@ -2,7 +2,7 @@ import { Check } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorAlert } from '@/components/Status'
-import { ThemePicker } from '@/components/ThemeToggle'
+import { AccentPicker, ThemePicker } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -141,9 +141,14 @@ export default function Settings() {
         <CardContent className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-semibold">Appearance</h2>
-            <p className="text-sm text-muted-foreground">System follows your device's light or dark setting.</p>
+            <p className="text-sm text-muted-foreground">
+              System follows your device's light or dark setting. The accent adds a hint of color.
+            </p>
           </div>
-          <ThemePicker />
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <ThemePicker />
+            <AccentPicker />
+          </div>
         </CardContent>
       </Card>
 

@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GRE Prep</title>
     <script>
-      // Apply the saved Light / Dark / System choice before the first paint (see src/lib/theme.ts).
+      // Apply the saved Light / Dark / System choice and accent before the first paint (see src/lib/theme.ts).
       try {
         var t = localStorage.getItem('theme')
         if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
           document.documentElement.classList.add('dark')
+        var a = localStorage.getItem('accent')
+        if (a === 'blue' || a === 'orange') document.documentElement.dataset.accent = a
       } catch (e) {}
     </script>
   </head>
