@@ -3,7 +3,7 @@ import time
 _started = time.perf_counter()  # before the app's imports, to time them
 
 import logging  # noqa: E402
-from contextlib import asynccontextmanager  # noqa: E402
+from contextlib import asynccontextmanager, nullcontext  # noqa: E402
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
@@ -13,6 +13,13 @@ from app.db import SessionLocal, init_db  # noqa: E402
 from app.routers.api import router  # noqa: E402
 from app.seed.items import sync_items  # noqa: E402
 from app.seed.seed import sync_bank  # noqa: E402
+
+# Imported only when it's on, so it costs nothing at startup otherwise.
+mcp_app = None
+if get_settings().mcp_url:
+    from app import mcp_server
+
+    mcp_app = mcp_server.build_app()
 
 log = logging.getLogger("uvicorn.error")
 _imported = time.perf_counter()
@@ -34,7 +41,8 @@ async def lifespan(app: FastAPI):
             log.info("Question bank synced: %s", sync_items(db))
             steps["question bank"] = time.perf_counter() - t
     print("Startup: " + ", ".join(f"{k} {v:.2f}s" for k, v in steps.items()), flush=True)
-    yield
+    async with mcp_app.router.lifespan_context(mcp_app) if mcp_app else nullcontext():
+        yield
 
 
 app = FastAPI(title="GRE Prep API", version="0.1.0", lifespan=lifespan)
@@ -46,6 +54,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router)
+if mcp_app:
+    app.add_route(mcp_server.PATH, mcp_app)
+    app.add_route(mcp_server.METADATA_PATH, mcp_app)
 
 
 # /health for Docker; /api/health is the path Vercel routes to this service.

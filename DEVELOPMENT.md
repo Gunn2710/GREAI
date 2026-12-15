@@ -17,6 +17,7 @@ Everything needed to configure, test, and deploy GRE Prep, plus how its models a
   - [Pronunciation](#pronunciation)
   - [Your sentence](#your-sentence)
   - [AI features (Claude)](#ai-features-claude)
+- [MCP server](#mcp-server)
 - [Adding a question type](#adding-a-question-type)
 
 ## Project layout
@@ -25,6 +26,7 @@ Everything needed to configure, test, and deploy GRE Prep, plus how its models a
 backend/                FastAPI (Python 3.12)
   app/routers/api.py      every API route
   app/services/           study loop, practice, placement, stats, study coach
+  app/mcp_server.py       read-only MCP server for outside agents
   app/items/              question types (vocab, verbal, quant)
   app/vocab_engine/       FSRS-5 scheduler, word-comfort model, placement scoring
   app/seed/               word bank (vocab/) and question banks (verbal/, quant/)
@@ -218,6 +220,32 @@ Students can save their own sentence with any word (`word_sentences` table, `PUT
 All of them use `claude-opus-5-5` by default (`GRE_CLAUDE_MODEL`), with server-side refusal fallbacks turned on. Prompts always include the word's verified entry, so Claude explains the app's answer key instead of inventing its own. Set `GRE_AI_ENABLED=false` to run without credentials; the coach and mnemonics are then hidden, and usage questions are never served.
 
 **Daily limit.** Each student gets `GRE_AI_DAILY_LIMIT` Claude requests per day (default 60, reset at midnight UTC; `0` turns it off). A request is one coach message, mnemonic, or graded sentence, however many API calls it takes. Requests and tokens, including cache reads and writes, are recorded per student per day in `ai_usage` (`app/services/limits.py`). Past the limit the coach and mnemonics return 429, and Vocab stops serving questions that need Claude to grade them; one already on screen is still graded.
+
+## MCP server
+
+`backend/app/mcp_server.py` serves a read-only [MCP](https://modelcontextprotocol.io) server at `/api/mcp`, so an outside agent can look at a student's progress. It's off until `GRE_MCP_URL` is set.
+
+**Tools.** `progress` (the coach's snapshot), `vocab_sets`, `weak_spots`, `recent_activity`, `look_up_word`, `find_words_by_meaning`, and `word_history`. They're the coach's own lookups and never call Claude. The coach's actions are left out, because in the app each one waits for a click.
+
+**Turn it on**
+1. In the Clerk dashboard, open **Agents → MCP servers**, choose **Add MCP server**, and enter `https://<your-app>/api/mcp`. Let public clients connect when asked.
+2. Under **OAuth applications → Settings**, check that **Include Audience** is on, **Access token format** is JWT, and the default scopes for dynamic clients include `openid` and `email`. If your agent can't register itself, also turn on **Publish DCR support**; Clerk recommends leaving it off otherwise, since it lets anyone register a client.
+3. Set `GRE_MCP_URL` to exactly the same address and redeploy.
+4. Connect the agent. For Claude Code, run this, then `/mcp` to sign in:
+
+   ```bash
+   claude mcp add --transport http gre-prep https://<your-app>/api/mcp
+   ```
+
+**Who gets in.** Agents sign in through Clerk and get an OAuth access token (`verify_agent_token` in `app/auth.py`).
+- **Checks.** The token must be signed by Clerk, unexpired, and issued for this exact address.
+- **Approved accounts.** Clerk is asked for the account's email, and `GRE_ALLOWED_EMAILS` applies as it does on the website.
+- **Revoking.** The answer is reused for five minutes, so revoking an agent in Clerk cuts it off within that time.
+- **Separate tokens.** An agent's token doesn't work on the rest of the API, and a website session doesn't work here.
+
+**Local testing.** With `GRE_AUTH_MODE=dev` there's no sign-in and the agent sees `dev-user`. Set `GRE_MCP_URL=http://localhost:8000/api/mcp` and connect to that address.
+
+**Only POST.** Every request stands alone and GET returns 405, so no connection is held open on Vercel.
 
 ## Adding a question type
 

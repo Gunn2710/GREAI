@@ -8,3 +8,4 @@ anthropic>=2.4
 pyjwt[crypto]>=2.9
 alembic>=1.13
 psycopg[binary]>=3.2   # Postgres / Supabase driver
+mcp>=2.3               # MCP server for outside agents (app/mcp_server.py)

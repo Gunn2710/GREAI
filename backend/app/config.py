@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.secrets_config import ROOT_ENV_FILE, env_file
@@ -35,9 +35,23 @@ class Settings(BaseSettings):
     # mnemonics and graded sentences. 0 turns the limit off.
     ai_daily_limit: int = 60
 
+    # Public address of the MCP server (app/mcp_server.py), which lets an outside
+    # agent read a student's progress: https://<your-app>/api/mcp. Agents must use
+    # exactly this address. Unset = the MCP server is off.
+    mcp_url: str | None = None
+
     cors_origins: list[str] = ["http://localhost:5173"]
     default_daily_new_words: int = 10
     seed_on_startup: bool = True
+
+    @field_validator("mcp_url")
+    @classmethod
+    def _mcp_address(cls, url: str | None) -> str | None:
+        if not url:
+            return None
+        if not url.startswith(("https://", "http://localhost:", "http://127.0.0.1:")) or not url.endswith("/api/mcp"):
+            raise ValueError("GRE_MCP_URL must look like https://<your-app>/api/mcp (http only on localhost)")
+        return url
 
     @model_validator(mode="after")
     def _locked_down_on_vercel(self) -> "Settings":
