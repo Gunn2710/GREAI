@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '../lib/api'
+import { useChoiceKeys } from '../lib/keys'
 import { OptionButton, OptionKey } from './Option'
 import { SentenceNote } from './YourSentence'
 import { Pronunciation, SpeakButton } from './Pronounce'
@@ -150,6 +151,8 @@ function SingleChoice({ item, busy, onSubmit }: Props) {
     setSelected(i)
     setSelectedMs(elapsed())
   }
+
+  useChoiceKeys(options.length, (i) => !eliminated.includes(i) && pick(i), !busy)
 
   async function hint() {
     setHintUsed(true)

@@ -9,10 +9,10 @@ const CELL = '16px'
 const LEVELS = [0, 1, 10, 25, 50]
 const SHADES = [
   'bg-muted',
-  'bg-violet-200 dark:bg-violet-950',
-  'bg-violet-400 dark:bg-violet-800',
-  'bg-violet-600 dark:bg-violet-600',
-  'bg-violet-800 dark:bg-violet-400',
+  'bg-heat-1',
+  'bg-heat-2',
+  'bg-heat-3',
+  'bg-heat-4',
 ]
 
 function level(words: number) {
@@ -30,7 +30,7 @@ function label(ms: number, options: Intl.DateTimeFormatOptions) {
   return new Date(ms).toLocaleDateString(undefined, { timeZone: 'UTC', ...options })
 }
 
-/** GitHub-style check-ins for the last four months: one square per day, deeper purple the more words studied. */
+/** GitHub-style check-ins for the last four months: one square per day, deeper color the more words studied. */
 export function CheckIns({ activity }: { activity: Stats['activity'] }) {
   const words = new Map(activity.days.map((d) => [d.date, d.words]))
   const today = parse(activity.today)

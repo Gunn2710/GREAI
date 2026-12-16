@@ -34,6 +34,9 @@ Original GRE-style questions in all six formats: Text Completion, Sentence Equiv
 ### Study coach
 Powered by Claude. The coach sits in a side chat next to every page: minimize it to a bubble in the corner, or open it full screen. Ask *"What is my current vocabulary progress?"*, *"Which section should I work on?"*, or *"Help me set a target."* It knows your progress and can set things up for you: a drill on words you mix up, a new pace or test date, your study settings, or your own sentence for a word. Nothing changes until you click to confirm. It remembers your goals between chats in notes you can see and delete. On a question it coaches without giving the answer away until you've answered.
 
+### Connect your own agent
+An optional read-only MCP server lets an outside agent, such as Claude Code, look at your progress and the word bank, so you can ask it *"what should I study today?"* You sign in with your normal account, and it can't change anything. See [MCP server](DEVELOPMENT.md#mcp-server).
+
 ### Make words stick
 - **Your sentence.** Write your own sentence with a word. It appears whenever the word's meaning is revealed.
 - **Mnemonics.** Get a memorable sound-alike or image for any word, on request.

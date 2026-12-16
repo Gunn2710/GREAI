@@ -10,6 +10,7 @@ import { ModeTag } from '@/components/Question'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { useChoiceKeys } from '../lib/keys'
 import type { DataTable, PracticeItem, PracticeResponse, PracticeResult } from '../lib/types'
 
 const TOPIC_LABEL: Record<string, string> = {
@@ -138,6 +139,9 @@ export function Answer({
     setSelected(next)
     onChange(next.length ? { selected: next } : null)
   }
+
+  // Letters are shown only on single-answer choices.
+  useChoiceKeys(item.payload.options?.length ?? 0, toggle, !disabled && !multi && item.item_type !== 'qne')
 
   return (
     <div className="flex flex-col gap-3">

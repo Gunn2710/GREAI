@@ -1,7 +1,7 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { THEME_LABEL, THEMES, useTheme, type Theme } from '../lib/theme'
+import { ACCENT_LABEL, ACCENTS, THEME_LABEL, THEMES, useAccent, useTheme, type Accent, type Theme } from '../lib/theme'
 
 const ICON = { light: Sun, dark: Moon, system: Monitor }
 
@@ -38,6 +38,28 @@ export function ThemePicker() {
             </TabsTrigger>
           )
         })}
+      </TabsList>
+    </Tabs>
+  )
+}
+
+/** Purple / Blue / Orange, each with a dot of its color, for the Settings page. */
+export function AccentPicker() {
+  const [accent, setAccent] = useAccent()
+  return (
+    <Tabs value={accent} onValueChange={(v) => setAccent(v as Accent)}>
+      <TabsList aria-label="Accent color">
+        {ACCENTS.map((a) => (
+          <TabsTrigger key={a} value={a} className="px-3">
+            {/* data-accent gives the dot that accent's hue, whatever the page's accent is. */}
+            <span
+              data-accent={a}
+              aria-hidden
+              className="size-2.5 rounded-full bg-[oklch(var(--brand-l)_var(--brand-c)_var(--hue))]"
+            />
+            {ACCENT_LABEL[a]}
+          </TabsTrigger>
+        ))}
       </TabsList>
     </Tabs>
   )

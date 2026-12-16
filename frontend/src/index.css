@@ -6,6 +6,26 @@
    choice (lib/theme.ts), and by index.html before the first paint. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Accent: a hint of purple (the default), blue or orange, set as data-accent on
+   <html> (lib/theme.ts). Pages stay black and white; only buttons, focus rings,
+   hover highlights and the check-in grid take the color. */
+:root,
+[data-accent='purple'] {
+  --hue: 295;
+  --brand-l: 0.45;
+  --brand-c: 0.16;
+}
+[data-accent='blue'] {
+  --hue: 255;
+  --brand-l: 0.47;
+  --brand-c: 0.15;
+}
+[data-accent='orange'] {
+  --hue: 50;
+  --brand-l: 0.56;
+  --brand-c: 0.15;
+}
+
 /* shadcn/ui "neutral" theme, plus a few app colors: right/wrong answers and
    the five comfort tiers. */
 :root {
@@ -17,18 +37,18 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --primary: oklch(var(--brand-l) var(--brand-c) var(--hue));
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.96 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.96 0 0);
   --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.96 0 0);
+  --accent: oklch(0.96 0.012 var(--hue));
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.7 0.1 var(--hue));
 
   --success: oklch(0.55 0.14 150);
   --success-soft: oklch(0.96 0.04 150);
@@ -39,6 +59,12 @@
   --tier-shaky: oklch(0.8 0.14 85);
   --tier-comfortable: oklch(0.67 0.12 150);
   --tier-mastered: oklch(0.55 0.13 255);
+
+  /* Check-in grid, from a little studying to a lot. */
+  --heat-1: oklch(0.9 0.05 var(--hue));
+  --heat-2: oklch(0.76 0.11 var(--hue));
+  --heat-3: oklch(0.61 0.15 var(--hue));
+  --heat-4: oklch(0.46 0.15 var(--hue));
 }
 
 .dark {
@@ -49,18 +75,18 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --primary: oklch(0.82 0.09 var(--hue));
+  --primary-foreground: oklch(0.2 0.03 var(--hue));
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --accent: oklch(0.27 0.015 var(--hue));
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.55 0.1 var(--hue));
 
   --success: oklch(0.75 0.14 150);
   --success-soft: oklch(0.3 0.06 150);
@@ -68,6 +94,11 @@
 
   --tier-new: oklch(0.45 0 0);
   --tier-mastered: oklch(0.65 0.13 255);
+
+  --heat-1: oklch(0.3 0.06 var(--hue));
+  --heat-2: oklch(0.43 0.11 var(--hue));
+  --heat-3: oklch(0.58 0.14 var(--hue));
+  --heat-4: oklch(0.74 0.13 var(--hue));
 }
 
 @theme inline {
@@ -102,6 +133,10 @@
   --color-tier-shaky: var(--tier-shaky);
   --color-tier-comfortable: var(--tier-comfortable);
   --color-tier-mastered: var(--tier-mastered);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
 }
 
 @theme {
