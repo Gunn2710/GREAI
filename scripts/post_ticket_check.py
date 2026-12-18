@@ -25,11 +25,12 @@ LABELS = {
 OWNER_LABELS = {
     "check": ("1d76db", "Check this ticket again"),
     "use draft": ("1d76db", "Replace this ticket with the checker's latest draft"),
+    "create tickets": ("1d76db", "Open the checker's smaller tickets and close this one"),
     "idea": ("c5def5", "Try it with a throwaway prototype first"),
 }
-# Around the draft in the comment. What's between them is what the owner sees and approves.
-DRAFT_START = "<!-- ticket-draft for:{version} -->"
-DRAFT_END = "<!-- /ticket-draft -->"
+# Around each ticket in the comment. What's between them is what the owner sees and approves.
+TICKET_START = "<!-- ticket-{kind} for:{version} -->"
+TICKET_END = "<!-- /ticket -->"
 
 
 def version_of(title: str, body: str | None) -> str:
@@ -52,29 +53,31 @@ def numbered(items: list[str]) -> str:
     return "\n".join(f"{n}. {clean(i)}" for n, i in enumerate(items, 1))
 
 
-def render_draft(draft: dict, version: str) -> str:
-    """The draft, with the same headings as the ticket form."""
+def render_ticket(ticket: dict, kind: str, version: str) -> str:
+    """A ticket the owner can accept, with the same headings as the ticket form."""
     return "\n\n".join([
-        DRAFT_START.format(version=version),
-        f"**Title:** {clean(draft['title'])}",
-        f"### Problem\n\n{clean(draft['problem'])}",
-        f"### Acceptance criteria\n\n{bullets(draft['criteria'], '- [ ]')}",
-        f"### Out of scope\n\n{bullets(draft['out_of_scope']) or '_No response_'}",
-        DRAFT_END,
+        TICKET_START.format(kind=kind, version=version),
+        f"**Title:** {clean(ticket['title'])}",
+        *([f"**Risk:** {ticket['risk']}"] if kind == "split" else []),
+        f"### Problem\n\n{clean(ticket['problem'])}",
+        f"### Acceptance criteria\n\n{bullets(ticket['criteria'], '- [ ]')}",
+        f"### Out of scope\n\n{bullets(ticket['out_of_scope']) or '_No response_'}",
+        TICKET_END,
     ])
 
 
 def next_step(verdict: str, has_draft: bool) -> str:
     if verdict == "split":
-        return "Open the smaller tickets and close this one. To check it again after an edit, add the `check` label."
+        return ("If the tickets below are right, add the `create tickets` label to open them and close this one. "
+                "To change them, say what in a comment.")
     if not has_draft:
         return ("Move it to Todo to approve it for building." if verdict == "ready" else
-                "Edit the ticket or answer in a comment, then add the `check` label to check it again.")
+                "Answer in a comment, or edit the ticket and add the `check` label.")
     use = ("add the `use draft` label to replace the title and description with the draft below. "
            "Your notes and images are kept, and the ticket is checked again.")
     if verdict == "ready":
         return f"Move it to Todo to approve it as it is. Or {use}"
-    return f"To change the draft, answer in a comment and add the `check` label. If it's right, {use}"
+    return f"To change the draft, answer in a comment. If it's right, {use}"
 
 
 def render(result: dict, version: str) -> str:
@@ -88,15 +91,15 @@ def render(result: dict, version: str) -> str:
     if result["questions"]:
         parts.append("**Questions**\n" + numbered(result["questions"]))
     parts.append(f"**Next:** {next_step(verdict, bool(draft))}")
+    if draft or verdict == "split":
+        parts += ["---", "## Draft" if draft else "## Suggested tickets"]
+        if result["assumptions"]:
+            parts.append("**Check these. You didn't say them, so I assumed:**\n" + bullets(result["assumptions"]))
     if draft:
-        parts += ["---", "## Draft"]
-        if draft["assumptions"]:
-            parts.append("**Check these. You didn't say them, so the draft assumes:**\n" + bullets(draft["assumptions"]))
-        parts.append(render_draft(draft, version))
+        parts.append(render_ticket(draft, "draft", version))
     if verdict == "split":
-        parts += ["---", "## Suggested tickets"]
-        parts += [f"### {n}. {clean(t['title'])}\n\n{clean(t['problem'])}\n\n{bullets(t['criteria'], '- [ ]')}"
-                  for n, t in enumerate(result["split"], 1)]
+        for n, ticket in enumerate(result["split"], 1):
+            parts += [f"## {n} of {len(result['split'])}", render_ticket(ticket, "split", version)]
     return "\n\n".join(parts)
 
 
