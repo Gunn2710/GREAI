@@ -128,16 +128,18 @@ Claude agents work on tickets between two approvals by the owner: moving a ticke
 
 | Agent | Job | Model | Status |
 |---|---|---|---|
-| Ticket checker | Acceptance criteria, size and risk | Sonnet | Built |
+| Ticket checker | Acceptance criteria, size and risk, and a cleaned-up draft of the ticket | Sonnet | Built |
 | Builder | Builds the ticket on its own branch, with tests | Opus | Planned |
 | QA & Security | Tests every criterion in the running app, then reviews the change for security: access checks, student data kept separate, secrets, unsafe input, dependencies. Gives a verdict on each | Opus | Planned |
 | Idea prototyper | Tries an `idea` ticket in throwaway code and recommends building or dropping it | Sonnet | Planned |
 
 The builder and QA & Security use the stronger model because their mistakes reach the app. The checker isn't on the cheapest model (Haiku), because a vague ticket it misses wastes a whole build. Each agent's model is set in its file in `.claude/agents/`.
 
-**Ticket checker.** `.github/workflows/ticket-check.yml` runs when the owner opens a ticket, or adds the `check` label to check it again. It comments with a verdict, questions and better criteria, and sets `ready` or `needs work` plus a risk label. Tickets labeled `idea` are skipped.
+**Ticket checker.** `.github/workflows/ticket-check.yml` runs when the owner opens a ticket, or adds the `check` label to check it again. It comments with a verdict and any questions, and sets `ready` or `needs work` plus a risk label. Tickets labeled `idea` are skipped.
+- **Drafts.** Unless the ticket is already clear, the comment includes a cleaned-up version and lists what it assumed. Answer in a comment and add `check` to get a new draft. Add `use draft` to accept it: `scripts/apply_ticket_draft.py` replaces the title and description, keeps your notes and images, and the ticket is checked again. It refuses if the ticket was edited after the draft was written, and GitHub keeps the old text in the issue's edit history.
+- **Splits.** For a ticket that's too big, it writes out the smaller tickets to copy into new ones.
 - **Where it reads from.** GitHub runs the workflow from `main`, but the agent's instructions and the code it looks at come from `dev`.
-- **Untrusted text.** The repository is public, so other people's issues don't start it; the owner reads one first, then adds the label. The job running Claude can only read files in the checkout. A second job without Claude posts the result (`scripts/post_ticket_check.py`).
+- **Untrusted text.** The repository is public, so other people's issues don't start it; the owner reads one first, then adds the label. The job running Claude can only read files in the checkout. Separate jobs without Claude post the result (`scripts/post_ticket_check.py`) and apply drafts.
 - **Setup.** Run `claude setup-token` in a terminal and save the token as the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions). Runs count toward that Claude subscription's limits.
 - **Try it locally.** In Claude Code, ask the `ticket-checker` agent to check a ticket you paste in.
 

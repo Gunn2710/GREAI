@@ -1,7 +1,9 @@
 name: Ticket check
 
-# Checks a new ticket's acceptance criteria and risk, and comments with the result.
-# To check it again after editing, add the `check` label.
+# Checks a new ticket's acceptance criteria and risk, and comments with the result and
+# a cleaned-up draft. Labels the owner can add:
+#   check       check the ticket again, after an edit or an answer in a comment
+#   use draft   replace the ticket with the latest draft, then check it again
 # How it works: DEVELOPMENT.md, "Ticket agents".
 on:
   issues:
@@ -10,14 +12,38 @@ on:
 permissions: {}
 
 jobs:
+  apply:
+    name: Use the draft
+    if: >-
+      github.event.sender.login == github.repository_owner &&
+      github.event.action == 'labeled' && github.event.label.name == 'use draft'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      applied: ${{ steps.apply.outputs.applied }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: python3 scripts/apply_ticket_draft.py
+
   check:
     name: Read the ticket
+    needs: apply # skipped unless the label was `use draft`
     # The repository is public, so only the owner's own actions start a run. To check
     # someone else's issue, read it first, then add the label.
     if: >-
+      !cancelled() &&
       github.event.sender.login == github.repository_owner &&
       !contains(github.event.issue.labels.*.name, 'idea') &&
-      (github.event.action == 'opened' || github.event.label.name == 'check')
+      (github.event.action == 'opened' || github.event.label.name == 'check' ||
+      needs.apply.outputs.applied == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Claude runs here, with nothing it could change: read-only permissions and tools.
@@ -26,12 +52,14 @@ jobs:
       issues: read
     outputs:
       result: ${{ steps.claude.outputs.structured_output }}
+      version: ${{ steps.ticket.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: dev # where the work will be built
           persist-credentials: false
       - name: Save the ticket to a file
+        id: ticket
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: repos/${{ github.repository }}/issues/${{ github.event.issue.number }}
@@ -40,6 +68,8 @@ jobs:
             | jq -Rs . > comments.json
           gh api "$ISSUE" | jq --slurpfile comments comments.json \
             '{title, body, opened_by: .user.login, owner_comments: $comments[0]}' > ticket.json
+          # Marks which version of the ticket a draft was written for (version_of in post_ticket_check.py).
+          echo "version=$(jq -j '.title, "\n", (.body // "")' ticket.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Check it
         id: claude
         uses: anthropics/claude-code-action@v1
@@ -53,7 +83,7 @@ jobs:
             --tools "Read,Grep,Glob"
             --permission-mode dontAsk
             --max-turns 40
-            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","risk","risk_reason","questions","criteria","split"],"properties":{"verdict":{"enum":["ready","needs_work","split"]},"summary":{"type":"string","description":"One or two sentences: the verdict and the main reason"},"risk":{"enum":["low","medium","high"]},"risk_reason":{"type":"string","description":"One sentence naming the file or behavior"},"questions":{"type":"array","items":{"type":"string"},"maxItems":5},"criteria":{"type":"array","maxItems":8,"description":"Only criteria to change or add","items":{"type":"object","additionalProperties":false,"required":["current","suggested"],"properties":{"current":{"type":"string","description":"The weak criterion as written, or empty for a missing one"},"suggested":{"type":"string"}}}},"split":{"type":"array","maxItems":6,"description":"Smaller tickets, only for a split verdict","items":{"type":"object","additionalProperties":false,"required":["title","delivers"],"properties":{"title":{"type":"string"},"delivers":{"type":"string"}}}}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","risk","risk_reason","questions","draft","split"],"properties":{"verdict":{"enum":["ready","needs_work","split"]},"summary":{"type":"string","description":"One or two sentences: the verdict and the main reason"},"risk":{"enum":["low","medium","high"]},"risk_reason":{"type":"string","description":"One sentence naming the file or behavior"},"questions":{"type":"array","items":{"type":"string"},"maxItems":5},"draft":{"description":"The cleaned-up ticket, or null if it is already clear or needs splitting","anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["title","problem","criteria","out_of_scope","assumptions"],"properties":{"title":{"type":"string"},"problem":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"},"maxItems":10},"out_of_scope":{"type":"array","items":{"type":"string"},"maxItems":6},"assumptions":{"type":"array","items":{"type":"string"},"maxItems":6}}}]},"split":{"type":"array","maxItems":6,"description":"Smaller tickets, only for a split verdict","items":{"type":"object","additionalProperties":false,"required":["title","problem","criteria"],"properties":{"title":{"type":"string"},"problem":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"},"maxItems":8}}}}}}'
 
   post:
     name: Post the result
@@ -72,5 +102,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number }}
           RESULT: ${{ needs.check.outputs.result }}
+          VERSION: ${{ needs.check.outputs.version }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/post_ticket_check.py
