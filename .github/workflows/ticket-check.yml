@@ -1,0 +1,76 @@
+name: Ticket check
+
+# Checks a new ticket's acceptance criteria and risk, and comments with the result.
+# To check it again after editing, add the `check` label.
+# How it works: DEVELOPMENT.md, "Ticket agents".
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions: {}
+
+jobs:
+  check:
+    name: Read the ticket
+    # The repository is public, so only the owner's own actions start a run. To check
+    # someone else's issue, read it first, then add the label.
+    if: >-
+      github.event.sender.login == github.repository_owner &&
+      !contains(github.event.issue.labels.*.name, 'idea') &&
+      (github.event.action == 'opened' || github.event.label.name == 'check')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Claude runs here, with nothing it could change: read-only permissions and tools.
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      result: ${{ steps.claude.outputs.structured_output }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev # where the work will be built
+          persist-credentials: false
+      - name: Save the ticket to a file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: repos/${{ github.repository }}/issues/${{ github.event.issue.number }}
+        run: |
+          gh api --paginate "$ISSUE/comments" --jq '.[] | select(.author_association == "OWNER") | .body' \
+            | jq -Rs . > comments.json
+          gh api "$ISSUE" | jq --slurpfile comments comments.json \
+            '{title, body, opened_by: .user.login, owner_comments: $comments[0]}' > ticket.json
+      - name: Check it
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: Check the ticket in ticket.json.
+          # dontAsk refuses anything beyond reading files in the checkout.
+          claude_args: >-
+            --agent ticket-checker
+            --tools "Read,Grep,Glob"
+            --permission-mode dontAsk
+            --max-turns 40
+            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","risk","risk_reason","questions","criteria","split"],"properties":{"verdict":{"enum":["ready","needs_work","split"]},"summary":{"type":"string","description":"One or two sentences: the verdict and the main reason"},"risk":{"enum":["low","medium","high"]},"risk_reason":{"type":"string","description":"One sentence naming the file or behavior"},"questions":{"type":"array","items":{"type":"string"},"maxItems":5},"criteria":{"type":"array","maxItems":8,"description":"Only criteria to change or add","items":{"type":"object","additionalProperties":false,"required":["current","suggested"],"properties":{"current":{"type":"string","description":"The weak criterion as written, or empty for a missing one"},"suggested":{"type":"string"}}}},"split":{"type":"array","maxItems":6,"description":"Smaller tickets, only for a split verdict","items":{"type":"object","additionalProperties":false,"required":["title","delivers"],"properties":{"title":{"type":"string"},"delivers":{"type":"string"}}}}}}'
+
+  post:
+    name: Post the result
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comment and label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          RESULT: ${{ needs.check.outputs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/post_ticket_check.py

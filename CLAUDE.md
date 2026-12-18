@@ -65,6 +65,6 @@ Rate risk by the riskiest file or behavior the work would touch:
 
 | Risk | Applies to | Before building |
 |---|---|---|
-| High | Sign-in and access (`app/auth.py`, `config.py`, `secrets_config.py`, `mcp_server.py`), models and migrations, deleting data, dependencies, `.github/`, `vercel.json`, Dockerfiles, this file | The owner approves a written plan |
+| High | Sign-in and access (`app/auth.py`, `config.py`, `secrets_config.py`, `mcp_server.py`), models and migrations, deleting data, dependencies, `.github/`, `.claude/`, `vercel.json`, Dockerfiles, this file | The owner approves a written plan |
 | Medium | Scheduling and scoring (`vocab_engine/`, `services/`), API routes, Claude prompts and limits, the word and question banks | The ticket names what could break and how to check it |
 | Low | Interface, wording, docs and tests | Nothing extra |
