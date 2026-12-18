@@ -9,6 +9,7 @@ Everything needed to configure, test, and deploy GRE Prep, plus how its models a
 - [Configuration: Supabase and Clerk](#configuration-supabase-and-clerk)
 - [Deploy on Vercel](#deploy-on-vercel)
 - [CI (GitHub Actions)](#ci-github-actions)
+- [Ticket agents](#ticket-agents)
 - [How it works](#how-it-works)
   - [The comfort model](#the-comfort-model)
   - [Placement check](#placement-check)
@@ -117,7 +118,28 @@ On Vercel the backend refuses to start unless Clerk sign-in and the approved-ema
 - **Frontend lint and build.** `npm ci`, ESLint, then `tsc` and `vite build`.
 - **Dependency vulnerabilities.** `pip-audit` on the pinned versions in `backend/constraints.txt`, and `npm audit` for high or critical issues in packages that ship to users.
 
-To make CI required before merging: GitHub → Settings → Branches → add a rule for `main` → "Require status checks to pass", and pick the four jobs.
+**Branch protection.** `.github/rulesets/protect-branches.json` covers `dev` and `main`: changes need a pull request, the four jobs passing, and the code owner's approval (`.github/CODEOWNERS`). The owner can bypass it and push directly. GitHub doesn't read this file by itself. To apply it, go to Settings → Rulesets → New ruleset → Import a ruleset, and import it again after any change.
+
+**Tickets.** New issues use the forms in `.github/ISSUE_TEMPLATE/`: a ticket, with acceptance criteria, or an idea to prototype. [CLAUDE.md](CLAUDE.md) has the rules agents follow, including when a ticket is ready to build and how risk is rated.
+
+## Ticket agents
+
+Claude agents work on tickets between two approvals by the owner: moving a ticket to Todo, and merging its pull request. Only the checker exists so far.
+
+| Agent | Job | Model | Status |
+|---|---|---|---|
+| Ticket checker | Acceptance criteria, size and risk | Sonnet | Built |
+| Builder | Builds the ticket on its own branch, with tests | Opus | Planned |
+| QA & Security | Tests every criterion in the running app, then reviews the change for security: access checks, student data kept separate, secrets, unsafe input, dependencies. Gives a verdict on each | Opus | Planned |
+| Idea prototyper | Tries an `idea` ticket in throwaway code and recommends building or dropping it | Sonnet | Planned |
+
+The builder and QA & Security use the stronger model because their mistakes reach the app. The checker isn't on the cheapest model (Haiku), because a vague ticket it misses wastes a whole build. Each agent's model is set in its file in `.claude/agents/`.
+
+**Ticket checker.** `.github/workflows/ticket-check.yml` runs when the owner opens a ticket, or adds the `check` label to check it again. It comments with a verdict, questions and better criteria, and sets `ready` or `needs work` plus a risk label. Tickets labeled `idea` are skipped.
+- **Where it reads from.** GitHub runs the workflow from `main`, but the agent's instructions and the code it looks at come from `dev`.
+- **Untrusted text.** The repository is public, so other people's issues don't start it; the owner reads one first, then adds the label. The job running Claude can only read files in the checkout. A second job without Claude posts the result (`scripts/post_ticket_check.py`).
+- **Setup.** Run `claude setup-token` in a terminal and save the token as the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions). Runs count toward that Claude subscription's limits.
+- **Try it locally.** In Claude Code, ask the `ticket-checker` agent to check a ticket you paste in.
 
 ## How it works
 
