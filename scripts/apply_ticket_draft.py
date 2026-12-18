@@ -1,32 +1,50 @@
 #!/usr/bin/env python3
-"""Replaces a ticket's title and description with the checker's latest draft.
+"""Acts on the ticket checker's latest result when the owner adds a label:
 
-Run by .github/workflows/ticket-check.yml when the owner adds the `use draft`
-label. GitHub keeps the old text under "edited" on the issue.
+    use draft        replaces the ticket's title and description with the draft
+    create tickets   opens the smaller tickets from a split, and closes this one
+
+Run by .github/workflows/ticket-check.yml. Only text the owner could read in the
+comment is used, and only if the ticket hasn't changed since. GitHub keeps the
+old description under "edited" on the issue.
 """
 import html
 import json
 import os
 import re
 
-from post_ticket_check import DRAFT_END, DRAFT_START, comment, gh, version_of
+from post_ticket_check import TICKET_END, TICKET_START, comment, gh, version_of
 
 BOT = "github-actions[bot]"
-DRAFT = re.compile(
-    re.escape(DRAFT_START).replace(re.escape("{version}"), "([0-9a-f]{16})")
-    + r"\s*\*\*Title:\*\* ([^\n]+)\n(.*?)" + re.escape(DRAFT_END), re.DOTALL)
+TICKET = re.compile(
+    re.escape(TICKET_START).replace(re.escape("{kind}"), "(draft|split)").replace(re.escape("{version}"), "([0-9a-f]{16})")
+    + r"\s*\*\*Title:\*\* ([^\n]+)\n\s*(?:\*\*Risk:\*\* (low|medium|high)\n)?(.*?)" + re.escape(TICKET_END), re.DOTALL)
 IMAGE = re.compile(r"!\[[^\]]*\]\([^)\s]+[^)]*\)|<img\b[^>]*>")
+CREATED = "<!-- tickets-created -->"
 
 
-def latest_draft(comments: list[dict]) -> tuple[str, str, str] | None:
-    """(version, title, description) from the checker's newest result. Anyone can comment
-    on a public repository, so only the workflow's own comments count."""
+def accepted(kind: str, title: str, body: str | None, comments: list[dict]) -> list[dict] | str:
+    """The tickets in the checker's newest result, or why they can't be used. Anyone can
+    comment on a public repository, so only the workflow's own comments count."""
+    missing = ("The latest check has no draft to use." if kind == "draft" else "The latest check didn't suggest a split.")
     for c in reversed(comments):
         text = (c["body"] or "").replace("\r\n", "\n")
-        if c["user"]["login"] == BOT and "**Risk: " in text:
-            found = DRAFT.search(text)
-            return (found[1], found[2], found[3].strip()) if found else None
-    return None
+        if c["user"]["login"] != BOT:
+            continue
+        if kind == "split" and CREATED in text:
+            return "The tickets from this split were already created."
+        if "**Risk: " in text:
+            found = [m for m in TICKET.finditer(text) if m[1] == kind]
+            break
+    else:
+        found = []
+    if not found:
+        return f"{missing} Add the `check` label to check the ticket again."
+    if any(m[2] != version_of(title, body) for m in found):
+        return ("The ticket changed after this was written, so nothing was done. "
+                "Add the `check` label to check the new version.")
+    # Titles are plain text, so undo the escaping the comment needed.
+    return [{"title": html.unescape(m[3]).replace("\u200b", "").strip(), "risk": m[4], "body": m[5].strip()} for m in found]
 
 
 def kept_from(body: str) -> str:
@@ -39,38 +57,55 @@ def kept_from(body: str) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
-def merge(title: str, body: str | None, comments: list[dict]) -> tuple[str, str] | str:
-    """The new title and description, or why the draft can't be used."""
-    draft = latest_draft(comments)
-    if draft is None:
-        return "The latest check has no draft to use. Add the `check` label to get a new one."
-    version, new_title, description = draft
-    if version != version_of(title, body):
-        return ("The ticket changed after this draft was written, so nothing was replaced. "
-                "Add the `check` label to get a draft of the new version.")
-    notes = kept_from(body or "")
-    # Titles are plain text, so undo the escaping the comment needed.
-    plain = html.unescape(new_title).replace("\u200b", "").strip()
-    return plain, f"{description}\n\n### Notes\n\n{notes or '_No response_'}"
+def use_draft(issue: str, ticket: dict, draft: dict) -> None:
+    notes = kept_from(ticket["body"] or "") or "_No response_"
+    gh("issue", "edit", issue, "--title", draft["title"], "--body-file", "-",
+       input=f"{draft['body']}\n\n### Notes\n\n{notes}")
+
+
+def create_tickets(issue: str, ticket: dict, tickets: list[dict]) -> None:
+    """The checker wrote these to its own standard, so they're labeled without another check."""
+    kept = kept_from(ticket["body"] or "")
+    notes = f"Split from #{issue}." + (f"\n\n{kept}" if kept else "")
+    urls = []
+    try:
+        for t in tickets:
+            labels = f"{'needs work' if 'To decide:' in t['body'] else 'ready'},risk: {t['risk']}"
+            made = gh("issue", "create", "--title", t["title"], "--label", labels, "--body-file", "-",
+                      input=f"{t['body']}\n\n### Notes\n\n{notes}", capture_output=True)
+            urls.append(made.stdout.strip())
+    finally:
+        # Said even if it stopped partway, so nothing is created twice.
+        if urls:
+            left = len(tickets) - len(urls)
+            comment(issue, f"{CREATED}\nSplit into:\n" + "\n".join(f"- {u}" for u in urls)
+                    + (f"\n\nSomething went wrong, so the last {left} still need copying by hand." if left else ""))
+    gh("issue", "close", issue, "--reason", "not planned")
 
 
 def main() -> None:
-    issue, repo = os.environ["ISSUE"], os.environ["GH_REPO"]
+    issue, repo, label = os.environ["ISSUE"], os.environ["GH_REPO"], os.environ["LABEL"]
 
     def get(path: str, *args: str):
         return json.loads(gh("api", f"repos/{repo}/issues/{issue}{path}", *args, capture_output=True).stdout)
 
     ticket = get("")
     comments = [c for page in get("/comments", "--paginate", "--slurp") for c in page]
-    result = merge(ticket["title"], ticket["body"], comments)
-    applied = not isinstance(result, str)
-    if applied:
-        gh("issue", "edit", issue, "--title", result[0], "--body-file", "-", input=result[1])
-    else:
-        comment(issue, result)
-    gh("issue", "edit", issue, "--remove-label", "use draft", check=False)
+    kind = {"use draft": "draft", "create tickets": "split"}[label]
+    tickets = accepted(kind, ticket["title"], ticket["body"], comments)
+    recheck = False
+    try:
+        if isinstance(tickets, str):
+            comment(issue, tickets)
+        elif kind == "draft":
+            use_draft(issue, ticket, tickets[0])
+            recheck = True
+        else:
+            create_tickets(issue, ticket, tickets)
+    finally:
+        gh("issue", "edit", issue, "--remove-label", label, check=False)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-        out.write(f"applied={'true' if applied else 'false'}\n")
+        out.write(f"recheck={'true' if recheck else 'false'}\n")
 
 
 if __name__ == "__main__":

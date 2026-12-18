@@ -1,29 +1,33 @@
 name: Ticket check
 
 # Checks a new ticket's acceptance criteria and risk, and comments with the result and
-# a cleaned-up draft. Labels the owner can add:
-#   check       check the ticket again, after an edit or an answer in a comment
-#   use draft   replace the ticket with the latest draft, then check it again
+# a cleaned-up draft. While a ticket is labeled `needs work`, a comment from the owner
+# checks it again. Labels the owner can add:
+#   check            check the ticket again, after editing it
+#   use draft        replace the ticket with the latest draft, then check it again
+#   create tickets   open the smaller tickets from a split, and close this one
 # How it works: DEVELOPMENT.md, "Ticket agents".
 on:
   issues:
     types: [opened, labeled]
+  issue_comment:
+    types: [created]
 
 permissions: {}
 
 jobs:
   apply:
-    name: Use the draft
+    name: Use the result
     if: >-
-      github.event.sender.login == github.repository_owner &&
-      github.event.action == 'labeled' && github.event.label.name == 'use draft'
+      github.event.sender.login == github.repository_owner && github.event.action == 'labeled' &&
+      (github.event.label.name == 'use draft' || github.event.label.name == 'create tickets')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: write
     outputs:
-      applied: ${{ steps.apply.outputs.applied }}
+      recheck: ${{ steps.apply.outputs.recheck }}
     steps:
       - uses: actions/checkout@v4
       - id: apply
@@ -31,11 +35,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number }}
+          LABEL: ${{ github.event.label.name }}
         run: python3 scripts/apply_ticket_draft.py
 
   check:
     name: Read the ticket
-    needs: apply # skipped unless the label was `use draft`
+    needs: apply # usually skipped
     # The repository is public, so only the owner's own actions start a run. To check
     # someone else's issue, read it first, then add the label.
     if: >-
@@ -43,7 +48,14 @@ jobs:
       github.event.sender.login == github.repository_owner &&
       !contains(github.event.issue.labels.*.name, 'idea') &&
       (github.event.action == 'opened' || github.event.label.name == 'check' ||
-      needs.apply.outputs.applied == 'true')
+      needs.apply.outputs.recheck == 'true' ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      contains(github.event.issue.labels.*.name, 'needs work')))
+    # A second comment while this runs starts over, with both comments.
+    concurrency:
+      group: ticket-check-${{ github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Claude runs here, with nothing it could change: read-only permissions and tools.
@@ -64,10 +76,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE: repos/${{ github.repository }}/issues/${{ github.event.issue.number }}
         run: |
-          gh api --paginate "$ISSUE/comments" --jq '.[] | select(.author_association == "OWNER") | .body' \
-            | jq -Rs . > comments.json
+          # The owner's comments and this workflow's own results. Nobody else's.
+          gh api --paginate "$ISSUE/comments" --jq '.[]
+            | select(.author_association == "OWNER" or (.user.login == "github-actions[bot]" and (.body | contains("**Risk: "))))
+            | {from: (if .author_association == "OWNER" then "owner" else "you" end), text: .body}' > comments.json
           gh api "$ISSUE" | jq --slurpfile comments comments.json \
-            '{title, body, opened_by: .user.login, owner_comments: $comments[0]}' > ticket.json
+            '{title, body, opened_by: .user.login, conversation: $comments}' > ticket.json
           # Marks which version of the ticket a draft was written for (version_of in post_ticket_check.py).
           echo "version=$(jq -j '.title, "\n", (.body // "")' ticket.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Check it
@@ -83,12 +97,12 @@ jobs:
             --tools "Read,Grep,Glob"
             --permission-mode dontAsk
             --max-turns 40
-            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","risk","risk_reason","questions","draft","split"],"properties":{"verdict":{"enum":["ready","needs_work","split"]},"summary":{"type":"string","description":"One or two sentences: the verdict and the main reason"},"risk":{"enum":["low","medium","high"]},"risk_reason":{"type":"string","description":"One sentence naming the file or behavior"},"questions":{"type":"array","items":{"type":"string"},"maxItems":5},"draft":{"description":"The cleaned-up ticket, or null if it is already clear or needs splitting","anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["title","problem","criteria","out_of_scope","assumptions"],"properties":{"title":{"type":"string"},"problem":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"},"maxItems":10},"out_of_scope":{"type":"array","items":{"type":"string"},"maxItems":6},"assumptions":{"type":"array","items":{"type":"string"},"maxItems":6}}}]},"split":{"type":"array","maxItems":6,"description":"Smaller tickets, only for a split verdict","items":{"type":"object","additionalProperties":false,"required":["title","problem","criteria"],"properties":{"title":{"type":"string"},"problem":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"},"maxItems":8}}}}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","risk","risk_reason","questions","assumptions","draft","split"],"properties":{"verdict":{"enum":["ready","needs_work","split"]},"summary":{"type":"string","description":"One or two sentences: the verdict and the main reason"},"risk":{"enum":["low","medium","high"]},"risk_reason":{"type":"string","description":"One sentence naming the file or behavior"},"questions":{"type":"array","items":{"type":"string"},"maxItems":5},"assumptions":{"type":"array","items":{"type":"string"},"maxItems":6,"description":"Choices in the draft or the smaller tickets that the owner did not make"},"draft":{"description":"The cleaned-up ticket, or null if it is already clear or needs splitting","anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["title","problem","criteria","out_of_scope"],"properties":{"title":{"type":"string"},"problem":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"},"maxItems":10},"out_of_scope":{"type":"array","items":{"type":"string"},"maxItems":6}}}]},"split":{"type":"array","maxItems":6,"description":"Smaller tickets, only for a split verdict","items":{"type":"object","additionalProperties":false,"required":["title","problem","criteria","out_of_scope","risk"],"properties":{"title":{"type":"string"},"problem":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"},"maxItems":10},"out_of_scope":{"type":"array","items":{"type":"string"},"maxItems":6},"risk":{"enum":["low","medium","high"]}}}}}}'
 
   post:
     name: Post the result
     needs: check
-    if: ${{ !cancelled() && needs.check.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.check.result != 'skipped' && needs.check.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
