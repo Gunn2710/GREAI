@@ -3,21 +3,17 @@
 
 Run by .github/workflows/ticket-check.yml in a job without Claude, so the agent
 that reads tickets never holds a token that can write. `--dry-run` prints the
-comment instead.
+comment instead. apply_ticket_draft.py reads the draft back out of the comment.
 """
+import hashlib
 import json
 import os
 import subprocess
 import sys
 
 VERDICTS = {"ready": "Ready to build", "needs_work": "Needs work", "split": "Split it first"}
-NEXT = {
-    "ready": "Move it to Todo to approve it for building.",
-    "needs_work": "Edit the ticket or answer in a comment, then add the `check` label to check it again.",
-    "split": "Open the smaller tickets and close this one, or edit it and add the `check` label.",
-}
 BEFORE_BUILDING = {"high": " You approve a written plan before anyone builds it.", "medium": "", "low": ""}
-# Labels this script owns: name -> (color, description).
+# Labels this script sets: name -> (color, description).
 LABELS = {
     "ready": ("0e8a16", "Checked: clear enough to build"),
     "needs work": ("d93f0b", "Checked: has gaps or is too big"),
@@ -28,64 +24,114 @@ LABELS = {
 # Labels the owner adds by hand. Created here too, so there's nothing to set up.
 OWNER_LABELS = {
     "check": ("1d76db", "Check this ticket again"),
+    "use draft": ("1d76db", "Replace this ticket with the checker's latest draft"),
     "idea": ("c5def5", "Try it with a throwaway prototype first"),
 }
+# Around the draft in the comment. What's between them is what the owner sees and approves.
+DRAFT_START = "<!-- ticket-draft for:{version} -->"
+DRAFT_END = "<!-- /ticket-draft -->"
+
+
+def version_of(title: str, body: str | None) -> str:
+    """Identifies a ticket's exact text, so a draft can't overwrite later edits."""
+    return hashlib.sha256(f"{title}\n{body or ''}".encode()).hexdigest()[:16]
 
 
 def clean(text: str) -> str:
     """Claude read text anyone may have written, so its words can't ping people, embed
     images or HTML, or break out of their line."""
-    text = " ".join(str(text).split())[:600]
+    text = " ".join(str(text).split())[:2000]
     return text.replace("<", "&lt;").replace("@", "@\u200b").replace("![", "[").replace("](", "] (")
 
 
-def render(result: dict) -> str:
+def bullets(items: list[str], mark: str = "-") -> str:
+    return "\n".join(f"{mark} {clean(i)}" for i in items)
+
+
+def numbered(items: list[str]) -> str:
+    return "\n".join(f"{n}. {clean(i)}" for n, i in enumerate(items, 1))
+
+
+def render_draft(draft: dict, version: str) -> str:
+    """The draft, with the same headings as the ticket form."""
+    return "\n\n".join([
+        DRAFT_START.format(version=version),
+        f"**Title:** {clean(draft['title'])}",
+        f"### Problem\n\n{clean(draft['problem'])}",
+        f"### Acceptance criteria\n\n{bullets(draft['criteria'], '- [ ]')}",
+        f"### Out of scope\n\n{bullets(draft['out_of_scope']) or '_No response_'}",
+        DRAFT_END,
+    ])
+
+
+def next_step(verdict: str, has_draft: bool) -> str:
+    if verdict == "split":
+        return "Open the smaller tickets and close this one. To check it again after an edit, add the `check` label."
+    if not has_draft:
+        return ("Move it to Todo to approve it for building." if verdict == "ready" else
+                "Edit the ticket or answer in a comment, then add the `check` label to check it again.")
+    use = ("add the `use draft` label to replace the title and description with the draft below. "
+           "Your notes and images are kept, and the ticket is checked again.")
+    if verdict == "ready":
+        return f"Move it to Todo to approve it as it is. Or {use}"
+    return f"To change the draft, answer in a comment and add the `check` label. If it's right, {use}"
+
+
+def render(result: dict, version: str) -> str:
     verdict, risk = result["verdict"], result["risk"]
+    draft = result["draft"] if verdict != "split" else None
     parts = [
         f"### {VERDICTS[verdict]}",
         clean(result["summary"]),
         f"**Risk: {risk}.** {clean(result['risk_reason'])}{BEFORE_BUILDING[risk]}",
     ]
-    if result["split"] and verdict == "split":
-        parts.append("**Suggested tickets**\n" + "\n".join(
-            f"{n}. **{clean(t['title'])}**: {clean(t['delivers'])}" for n, t in enumerate(result["split"], 1)))
     if result["questions"]:
-        parts.append("**Questions**\n" + "\n".join(
-            f"{n}. {clean(q)}" for n, q in enumerate(result["questions"], 1)))
-    if result["criteria"]:
-        lines = []
-        for c in result["criteria"]:
-            lines.append(f"- [ ] {clean(c['suggested'])}" + (f"\n  Replaces: {clean(c['current'])}" if c["current"] else ""))
-        parts.append("**Suggested acceptance criteria**\n" + "\n".join(lines))
-    parts.append(NEXT[verdict])
+        parts.append("**Questions**\n" + numbered(result["questions"]))
+    parts.append(f"**Next:** {next_step(verdict, bool(draft))}")
+    if draft:
+        parts += ["---", "## Draft"]
+        if draft["assumptions"]:
+            parts.append("**Check these. You didn't say them, so the draft assumes:**\n" + bullets(draft["assumptions"]))
+        parts.append(render_draft(draft, version))
+    if verdict == "split":
+        parts += ["---", "## Suggested tickets"]
+        parts += [f"### {n}. {clean(t['title'])}\n\n{clean(t['problem'])}\n\n{bullets(t['criteria'], '- [ ]')}"
+                  for n, t in enumerate(result["split"], 1)]
     return "\n\n".join(parts)
 
 
-def gh(*args: str, check: bool = True, **kwargs) -> None:
-    subprocess.run(["gh", *args], check=check, **kwargs)
+def gh(*args: str, check: bool = True, **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(["gh", *args], check=check, text=True, **kwargs)
+
+
+def comment(issue: str, body: str) -> None:
+    gh("issue", "comment", issue, "--body-file", "-", input=body)
 
 
 def main() -> None:
     raw = os.environ.get("RESULT", "")
     result = json.loads(raw) if raw else None
     if result:
-        body = render(result)
+        body = render(result, os.environ.get("VERSION", ""))
     else:
-        body = f"The ticket check didn't finish. [See the run]({os.environ.get('RUN_URL', '')}), then add the `check` label to try again."
+        body = (f"The ticket check didn't finish. [See the run]({os.environ.get('RUN_URL', '')}), "
+                "then add the `check` label to try again.")
     if "sk-ant-" in body:
         sys.exit("The result contains something that looks like a key, so it was not posted.")
     if "--dry-run" in sys.argv:
         print(body)
         return
 
+    # Before the comment, since it tells the owner which label to add.
+    for name, (color, description) in (LABELS | OWNER_LABELS).items():
+        gh("label", "create", name, "--color", color, "--description", description, "--force")
+
     issue = os.environ["ISSUE"]
-    gh("issue", "comment", issue, "--body-file", "-", input=body, text=True)
+    comment(issue, body)
     # Removed even after a failure, so adding it again starts a new check.
     gh("issue", "edit", issue, "--remove-label", "check", check=False)
     if result:
         wanted = {"ready" if result["verdict"] == "ready" else "needs work", f"risk: {result['risk']}"}
-        for name, (color, description) in (LABELS | OWNER_LABELS).items():
-            gh("label", "create", name, "--color", color, "--description", description, "--force")
         gh("issue", "edit", issue, "--add-label", ",".join(sorted(wanted)),
            "--remove-label", ",".join(sorted(set(LABELS) - wanted)))
 
