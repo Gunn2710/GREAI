@@ -78,14 +78,16 @@ def main() -> None:
         print(body)
         return
 
+    # Before the comment, since it tells the owner to add the `check` label.
+    for name, (color, description) in (LABELS | OWNER_LABELS).items():
+        gh("label", "create", name, "--color", color, "--description", description, "--force")
+
     issue = os.environ["ISSUE"]
     gh("issue", "comment", issue, "--body-file", "-", input=body, text=True)
     # Removed even after a failure, so adding it again starts a new check.
     gh("issue", "edit", issue, "--remove-label", "check", check=False)
     if result:
         wanted = {"ready" if result["verdict"] == "ready" else "needs work", f"risk: {result['risk']}"}
-        for name, (color, description) in (LABELS | OWNER_LABELS).items():
-            gh("label", "create", name, "--color", color, "--description", description, "--force")
         gh("issue", "edit", issue, "--add-label", ",".join(sorted(wanted)),
            "--remove-label", ",".join(sorted(set(LABELS) - wanted)))
 

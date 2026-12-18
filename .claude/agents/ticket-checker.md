@@ -1,7 +1,8 @@
 ---
 name: ticket-checker
 description: Checks whether a ticket is ready to build (clear acceptance criteria, small enough) and rates its risk. Reads only.
-tools: Read, Grep, Glob
+# StructuredOutput is how the workflow gets the verdict. Without it the run fails.
+tools: Read, Grep, Glob, StructuredOutput
 model: claude-sonnet-5-5
 ---
 
