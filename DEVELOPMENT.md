@@ -117,7 +117,9 @@ On Vercel the backend refuses to start unless Clerk sign-in and the approved-ema
 - **Frontend lint and build.** `npm ci`, ESLint, then `tsc` and `vite build`.
 - **Dependency vulnerabilities.** `pip-audit` on the pinned versions in `backend/constraints.txt`, and `npm audit` for high or critical issues in packages that ship to users.
 
-To make CI required before merging: GitHub → Settings → Branches → add a rule for `main` → "Require status checks to pass", and pick the four jobs.
+**Branch protection.** `.github/rulesets/protect-branches.json` covers `dev` and `main`: changes need a pull request, the four jobs passing, and the code owner's approval (`.github/CODEOWNERS`). The owner can bypass it and push directly. GitHub doesn't read this file by itself. To apply it, go to Settings → Rulesets → New ruleset → Import a ruleset, and import it again after any change.
+
+**Tickets.** New issues use the forms in `.github/ISSUE_TEMPLATE/`: a ticket, with acceptance criteria, or an idea to prototype. [CLAUDE.md](CLAUDE.md) has the rules agents follow, including when a ticket is ready to build and how risk is rated.
 
 ## How it works
 

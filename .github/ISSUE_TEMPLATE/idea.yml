@@ -1,0 +1,25 @@
+name: Idea
+description: Something to try with a quick throwaway prototype before deciding to build it.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: What do you want to try, and who would it help?
+      placeholder: A two-minute audio quiz, so students can review words while walking.
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: What should the prototype answer?
+      description: The question that decides whether this is worth building.
+      placeholder: Is the browser's built-in voice clear enough to tell similar words apart?
+    validations:
+      required: true
+  - type: textarea
+    id: limits
+    attributes:
+      label: Limits
+      description: Anything it shouldn't touch, or a point where it should stop.
