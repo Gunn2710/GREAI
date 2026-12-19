@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "summary",
+    "steps",
+    "files",
+    "risks",
+    "undo",
+    "checks",
+    "notes"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "planned",
+        "blocked"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "The approach, in two or three plain sentences"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What will change, in order"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "why"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "From the repository root. A folder ends with /"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Every high-risk file the work touches, and only those"
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What could go wrong, who it would affect, and how the plan avoids it"
+    },
+    "undo": {
+      "type": "string",
+      "description": "How to reverse it after release, including any data"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "How each risk will be tested"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "If blocked, what you need from the owner. Otherwise decisions they should know about, and anything they must do by hand"
+    }
+  }
+}

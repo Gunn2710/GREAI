@@ -131,44 +131,63 @@ On Vercel the backend refuses to start unless Clerk sign-in and the approved-ema
 | `main` | What's live | | |
 | `dev` | Finished work, ready for the next release | `main` | |
 | `agent/42-phone-practice` | Building ticket 42 | `dev` | The builder |
-| `idea/50-audio-quiz` | A throwaway prototype for ticket 50 | Never | The idea prototyper (planned) |
+| `idea/50-audio-quiz` | A throwaway prototype for ticket 50 | Never | The idea prototyper |
 | `feat/…`, `fix/…`, `chore/…`, `docs/…` | Work by hand: something new, a bug, upkeep, documentation | `dev` | You |
 
 Names are lowercase words joined by hyphens, such as `fix/streak-count`. Agent branches start with the ticket number, so each ticket has exactly one. CI fails a pull request whose branch doesn't follow this.
 
-When an agent's pull request is closed, `.github/workflows/finish-ticket.yml` deletes its branch and updates its ticket. Leave GitHub's own "Automatically delete head branches" setting off: merging `dev` into `main` could delete `dev`.
+When an agent's pull request is closed, `.github/workflows/finish-ticket.yml` deletes its branch and updates its ticket. Prototype branches are deleted when their idea is closed. Leave GitHub's own "Automatically delete head branches" setting off: merging `dev` into `main` could delete `dev`.
 
 Vercel doesn't deploy `agent/` or `idea/` branches (`git.deploymentEnabled` in `vercel.json`). A preview runs the branch's migrations against whichever database Vercel's Preview environment uses, and has that environment's keys.
 
 ## Ticket agents
 
-Claude agents work on tickets between two approvals by the owner: moving a ticket to Todo, and merging its pull request. The checker and the builder exist so far.
+Claude agents work on tickets between two approvals by the owner: moving a ticket to Todo, and merging its pull request.
 
-| Agent | Job | Model | Status |
-|---|---|---|---|
-| Ticket checker | Acceptance criteria, size and risk, and a cleaned-up draft of the ticket | Sonnet | Built |
-| Builder | Builds the ticket on its own branch, with tests, and opens a pull request | Opus | Built |
-| QA & Security | Tests every criterion in the running app, then reviews the change for security: access checks, student data kept separate, secrets, unsafe input, dependencies. Gives a verdict on each | Opus | Planned |
-| Idea prototyper | Tries an `idea` ticket in throwaway code and recommends building or dropping it | Sonnet | Planned |
+```
+Backlog ──────► Todo ──────► In progress ──────► In review ──────► Done
+ checker        you           builder             QA & Security     you
+ checks it      approve       builds it           tests it          merge
+                                  ▲                   │
+                                  └── fails once ─────┘  fails again: over to you
+```
 
-The builder and QA & Security use the stronger model because their mistakes reach the app. The checker isn't on the cheapest model (Haiku), because a vague ticket it misses wastes a whole build. Each agent's model is set in its file in `.claude/agents/`.
+| Agent | Job | Model |
+|---|---|---|
+| `ticket-checker` | Acceptance criteria, size and risk, and a cleaned-up draft of the ticket | Sonnet |
+| `ticket-builder` | Builds the ticket on its own branch, with tests, and opens a pull request | Opus |
+| `qa-security` | Tests every criterion in the running app, and reviews the change for security | Opus |
+| `ticket-planner` | Writes the plan for a high-risk ticket | Opus |
+| `idea-prototyper` | Tries an `idea` ticket in throwaway code and recommends building or dropping it | Sonnet |
+
+Opus does the work whose mistakes reach the app. The checker isn't on the cheapest model (Haiku), because a vague ticket it misses wastes a whole build. Each agent's instructions and model are in its file in `.claude/agents/`.
+
+**Safety.** In every workflow, the job running Claude can only read from GitHub. Its result goes to a separate job that runs our own scripts (`scripts/`), which check it and do the pushing and commenting. The scripts and their tests (`backend/tests/test_ticket_*.py`) are what enforce the limits below, not the agents' instructions.
 
 **Ticket checker.** `.github/workflows/ticket-check.yml` runs when the owner opens a ticket, comments on one labeled `needs work`, or adds the `check` label (for example after editing it). It sees its own earlier results and the owner's comments, so "split it as suggested" works. It comments with a verdict and any questions, and sets `ready` or `needs work` plus a risk label. Tickets labeled `idea` are skipped.
 - **Drafts.** Unless the ticket is already clear, the comment includes a cleaned-up version and lists what it assumed. The `use draft` label accepts it: the title and description are replaced, your notes and images are kept, and the ticket is checked again.
 - **Splits.** For a ticket that's too big, it writes the smaller tickets. The `create tickets` label opens them and closes the original. They're already labeled, so they aren't checked again, but each still needs moving to Todo.
 - **Safeguards.** `scripts/apply_ticket_draft.py` handles both labels. It uses only what was shown in the workflow's own comment, refuses if the ticket was edited since, and won't create the same split twice. GitHub keeps old descriptions in the issue's edit history.
 - **Where it reads from.** GitHub runs the workflow from `main`, but the agent's instructions and the code it looks at come from `dev`.
-- **Untrusted text.** The repository is public, so other people's issues don't start it; the owner reads one first, then adds the label. The job running Claude can only read files in the checkout. Separate jobs without Claude post the result (`scripts/post_ticket_check.py`) and act on those two labels.
+- **Untrusted text.** The repository is public, so other people's issues don't start it; the owner reads one first, then adds the label.
 - **Setup.** Run `claude setup-token` in a terminal and save the token as the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions). Runs count toward that Claude subscription's limits.
 - **Try it locally.** In Claude Code, ask the `ticket-checker` agent to check a ticket you paste in.
 
 **Builder.** `.github/workflows/build-ticket.yml` runs when the owner moves a ticket to Todo. It moves the ticket to In progress, builds it, opens a pull request into `dev`, and moves the ticket to In review. Merging the pull request closes the ticket.
-- **What it takes.** Tickets labeled `ready` with low or medium risk. Anything else goes back to Backlog with the reason.
+- **What it takes.** Tickets labeled `ready` with low or medium risk. High-risk ones get a plan first, and anything else goes back to Backlog with the reason.
 - **Asking for changes.** Comment on the pull request, then move the ticket back to Todo. It continues on the same branch.
 - **When it's stuck.** It asks in a comment on the ticket and moves it to Backlog. Answer there, then move it to Todo.
-- **What it can't do.** The job running Claude can't push or comment. A separate job takes its changes and runs `scripts/ticket_build.py`, which only ever pushes to the ticket's own branch. It refuses changes to anything CLAUDE.md rates high risk, including these workflows, sign-in, migrations and dependencies.
-- **CI.** GitHub doesn't run CI by itself on a workflow's pull request, so the builder starts it on the branch. GitHub may also offer an "Approve workflows to run" button there.
-- **Setup.** Turn on Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests", and import the branch rules above. To build a ticket without moving it, use Actions → Build ticket → Run workflow.
+- **What it can't do.** `scripts/ticket_build.py` only ever pushes to the ticket's own branch. It refuses anything CLAUDE.md rates high risk unless an approved plan names it, and always refuses the agents' own rules: `.github/`, `.claude/`, `scripts/` and CLAUDE.md.
+
+**Plans for high-risk tickets.** Moving one to Todo gets a plan as a comment: the steps, what could go wrong, how to undo it, and the exact high-risk files it would change. Add `plan approved` to build it. To change the plan, comment and move the ticket to Todo again. The approval covers only the files listed, and lapses if the ticket is edited.
+
+**QA & Security.** `.github/workflows/qa-ticket.yml` starts when the builder opens or updates a pull request. It comments with the result of each criterion, the security review and any findings, and sets a "QA & Security" check on the commit. A failure goes back to the builder once. If it fails again, it's the owner's turn, and a comment from the owner starts the count over. It never approves a pull request. To run it again, use Actions → QA & Security → Run workflow.
+
+**Ideas.** Moving an `idea` ticket to Todo gets a prototype on an `idea/` branch that's never merged or deployed, and a comment saying what was learned and whether to build it, drop it, or try more. If it's worth building, the comment includes a ready ticket: `create tickets` opens it and closes the idea. Closing the idea deletes the branch.
+
+**CI.** GitHub doesn't run CI by itself on a workflow's pull request, so the builder starts it on the branch. GitHub may also offer an "Approve workflows to run" button there.
+
+**Setup.** Turn on Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests", and import the branch rules above. To work on a ticket without moving it, use Actions → Build ticket → Run workflow.
 
 ## How it works
 

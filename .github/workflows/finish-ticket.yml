@@ -1,19 +1,27 @@
 name: Finish ticket
 
-# When an agent's pull request is closed: deletes its branch, and moves its ticket to
-# Done if it was merged, or back to Backlog if it wasn't. GitHub can't do this itself,
-# because "Closes #42" only works for pull requests into main.
+# Tidies up when work ends. When an agent's pull request closes: deletes its branch, and
+# moves its ticket to Done if it was merged, or back to Backlog if it wasn't. (GitHub's
+# own "Closes #42" only works for pull requests into main.) When the owner closes an idea:
+# deletes its prototype branch.
 on:
   pull_request:
+    types: [closed]
+  issues:
     types: [closed]
 
 permissions: {}
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: repos/${{ github.repository }}
+
 jobs:
-  finish:
+  pull-request:
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (startsWith(github.head_ref, 'agent/') || startsWith(github.head_ref, 'idea/'))
+      startsWith(github.head_ref, 'agent/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -21,8 +29,6 @@ jobs:
       issues: write
     steps:
       - env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: repos/${{ github.repository }}
           BRANCH: ${{ github.head_ref }}
           MERGED: ${{ github.event.pull_request.merged }}
         run: |
@@ -34,3 +40,19 @@ jobs:
           else
             gh api -X PATCH "$REPO/issues/$issue" -f status=Backlog --silent
           fi
+
+  idea:
+    if: >-
+      github.event_name == 'issues' && github.event.sender.login == github.repository_owner &&
+      contains(github.event.issue.labels.*.name, 'idea')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh api "$REPO/git/matching-refs/heads/idea/$ISSUE-" --jq '.[].ref' | while read -r ref; do
+            gh api -X DELETE "$REPO/git/$ref"
+          done

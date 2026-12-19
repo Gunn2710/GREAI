@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write # to delete an accepted idea's prototype branch
       issues: write
     outputs:
       recheck: ${{ steps.apply.outputs.recheck }}

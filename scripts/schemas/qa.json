@@ -1,0 +1,91 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "criteria",
+    "security",
+    "findings"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "One or two sentences: does it work, and is it safe"
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "criterion",
+          "result",
+          "evidence"
+        ],
+        "properties": {
+          "criterion": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail",
+              "untested"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "description": "What you did and saw"
+          }
+        }
+      },
+      "description": "Every acceptance criterion in the ticket, in order"
+    },
+    "security": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What you checked for security and what you found, one line per area that applies"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "blocking",
+          "kind",
+          "where",
+          "problem",
+          "fix"
+        ],
+        "properties": {
+          "blocking": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "bug",
+              "security",
+              "rules"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "description": "File and line, or page"
+          },
+          "problem": {
+            "type": "string",
+            "description": "What goes wrong, and when"
+          },
+          "fix": {
+            "type": "string",
+            "description": "What would fix it"
+          }
+        }
+      },
+      "description": "Problems beyond a failed criterion"
+    }
+  }
+}

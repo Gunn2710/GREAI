@@ -1,0 +1,126 @@
+name: QA & Security
+
+# Tests the builder's pull requests against their tickets, and reviews them for security.
+# The builder starts it. A failure goes back to the builder once; after that, to the owner.
+# How it works: DEVELOPMENT.md, "Ticket agents".
+on:
+  workflow_dispatch:
+    inputs:
+      pull:
+        description: Pull request number
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: qa-${{ inputs.pull }}
+  cancel-in-progress: true # a newer version of the branch makes this result useless
+
+env:
+  PULL: ${{ inputs.pull }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  start:
+    name: Find the ticket
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      go: ${{ steps.start.outputs.go }}
+      issue: ${{ steps.start.outputs.issue }}
+      sha: ${{ steps.start.outputs.sha }}
+      schema: ${{ steps.start.outputs.schema }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/ticket_review.py start
+      - uses: actions/upload-artifact@v4
+        if: steps.start.outputs.go == 'true'
+        with:
+          name: ticket
+          path: ticket.json
+          retention-days: 7
+
+  test:
+    name: Test and review it
+    needs: start
+    if: needs.start.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Claude runs here. Nothing it changes is kept.
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.claude.outputs.structured_output }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gre
+          POSTGRES_PASSWORD: gre
+          POSTGRES_DB: gre_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gre -d gre_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.start.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: ticket
+          path: ${{ runner.temp }}/ticket
+      - name: Run the agent
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" # commands it runs don't see the Claude token
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions[bot] # the builder and QA start each other
+          prompt: Test and review the work in this checkout. The ticket is in ${{ runner.temp }}/ticket/ticket.json.
+          claude_args: >-
+            --agent qa-security
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash"
+            --permission-mode acceptEdits
+            --add-dir ${{ runner.temp }}
+            --max-turns 250
+            --json-schema '${{ needs.start.outputs.schema }}'
+
+  report:
+    name: Report the result
+    needs: [start, test]
+    if: ${{ !cancelled() && needs.start.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+      actions: write # to start the builder again
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ needs.start.outputs.issue }}
+          SHA: ${{ needs.start.outputs.sha }}
+          RESULT: ${{ needs.test.outputs.result }}
+        run: python3 scripts/ticket_review.py report

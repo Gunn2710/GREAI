@@ -1,0 +1,21 @@
+name: Set up the app
+description: Installs the backend, the frontend and a browser driver, for agents that run the app. Needs the postgres service from the calling job.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version-file: backend/.python-version
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - shell: bash
+      run: |
+        python -m venv backend/.venv
+        backend/.venv/bin/pip install -q -r backend/requirements-dev.txt -c backend/constraints.txt
+        npm ci --prefix frontend
+        echo "BROWSER_DIR=$RUNNER_TEMP/browser" >> "$GITHUB_ENV"
+        npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright-core@1.65.1
+        PGPASSWORD=gre psql -h localhost -U gre -d gre_test -c 'create database gre_demo'
+        echo "GRE_TEST_DATABASE_URL=postgresql://gre:gre@localhost:5432/gre_test" >> "$GITHUB_ENV"
+        echo "GRE_DEMO_DATABASE_URL=postgresql://gre:gre@localhost:5432/gre_demo" >> "$GITHUB_ENV"
