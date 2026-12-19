@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "summary",
+    "criteria",
+    "checks",
+    "notes"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "built",
+        "blocked"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "What changed, in two or three plain sentences"
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "criterion",
+          "done",
+          "how"
+        ],
+        "properties": {
+          "criterion": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "how": {
+            "type": "string",
+            "description": "How you checked it, or why it is not done"
+          }
+        }
+      },
+      "description": "Every acceptance criterion in the ticket, in order"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Each check you ran and its result"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "If blocked, what you need from the owner. Otherwise choices you made and other problems you noticed"
+    }
+  }
+}

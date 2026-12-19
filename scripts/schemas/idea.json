@@ -1,0 +1,116 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "answer",
+    "recommendation",
+    "why",
+    "built",
+    "learned",
+    "limits",
+    "notes",
+    "ticket"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "tried",
+        "blocked"
+      ]
+    },
+    "answer": {
+      "type": "string",
+      "description": "The answer to the question the idea asks, in two or three plain sentences"
+    },
+    "recommendation": {
+      "enum": [
+        "build",
+        "drop",
+        "unsure"
+      ]
+    },
+    "why": {
+      "type": "string",
+      "description": "The main reason for the recommendation"
+    },
+    "built": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What the prototype does"
+    },
+    "learned": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What you saw or measured when you tried it"
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What it does not show, and what you faked or skipped"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "If blocked, what you need from the owner"
+    },
+    "ticket": {
+      "description": "If the recommendation is build, the ticket for building it properly. Otherwise null",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "problem",
+            "criteria",
+            "out_of_scope",
+            "risk"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "problem": {
+              "type": "string"
+            },
+            "criteria": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Acceptance criteria",
+              "maxItems": 10
+            },
+            "out_of_scope": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to leave alone",
+              "maxItems": 6
+            },
+            "risk": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

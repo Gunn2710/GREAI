@@ -1,0 +1,166 @@
+name: Build ticket
+
+# Works on a ticket when the owner moves it to Todo. Low and medium risk tickets are
+# built on their own branch, ending in a pull request into dev. High risk ones get a
+# plan first, and are built when the owner adds `plan approved`. Ideas get a prototype.
+# Moving a ticket to Todo again continues on its branch, using the comments on its
+# pull request. How it works: DEVELOPMENT.md, "Ticket agents".
+on:
+  issues:
+    types: [status_changed, labeled]
+  workflow_dispatch: # also how QA & Security sends a ticket back
+    inputs:
+      issue:
+        description: Ticket number
+        required: true
+
+permissions: {}
+
+env:
+  ISSUE: ${{ github.event.issue.number || inputs.issue }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  start:
+    name: Check it's approved
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.sender.login == github.repository_owner &&
+      ((github.event.action == 'status_changed' && github.event.status.name == 'Todo') ||
+      (github.event.action == 'labeled' && github.event.label.name == 'plan approved' &&
+      contains(github.event.issue.labels.*.name, 'risk: high'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      go: ${{ steps.start.outputs.go }}
+      mode: ${{ steps.start.outputs.mode }}
+      agent: ${{ steps.start.outputs.agent }}
+      schema: ${{ steps.start.outputs.schema }}
+      branch: ${{ steps.start.outputs.branch }}
+      ref: ${{ steps.start.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/ticket_build.py start
+      - uses: actions/upload-artifact@v4
+        if: steps.start.outputs.go == 'true'
+        with:
+          name: ticket
+          path: ticket.json
+          retention-days: 7
+
+  work:
+    name: Plan, build or try it
+    needs: start
+    if: needs.start.outputs.go == 'true'
+    # One run per ticket at a time.
+    concurrency:
+      group: work-on-ticket-${{ github.event.issue.number || inputs.issue }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # Claude runs here. It can change files on this machine, but can't push or comment.
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      result: ${{ steps.claude.outputs.structured_output }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gre
+          POSTGRES_PASSWORD: gre
+          POSTGRES_DB: gre_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gre -d gre_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.start.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: ticket
+          path: ${{ runner.temp }}/ticket
+      - name: Run the agent
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" # commands it runs don't see the Claude token
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions[bot] # the builder and QA start each other
+          prompt: Work on the ticket in ${{ runner.temp }}/ticket/ticket.json.
+          claude_args: >-
+            --agent ${{ needs.start.outputs.agent }}
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash"
+            --permission-mode acceptEdits
+            --add-dir ${{ runner.temp }}
+            --max-turns 250
+            --json-schema '${{ needs.start.outputs.schema }}'
+      - name: Save the changes
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          git add --all
+          git diff --cached --binary --no-renames "$BASE" > "$RUNNER_TEMP/build.patch"
+          git diff --cached --stat "$BASE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: changes
+          path: ${{ runner.temp }}/build.patch
+          retention-days: 7
+
+  publish:
+    name: Check and publish the result
+    needs: [start, work]
+    if: ${{ !cancelled() && needs.start.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write # to start CI and QA & Security
+    steps:
+      # The scripts come from main, never from the branch being built.
+      - uses: actions/checkout@v4
+        with:
+          path: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.work.outputs.base || 'dev' }}
+          path: work
+      - uses: actions/download-artifact@v4
+        continue-on-error: true # missing when the run failed
+        with:
+          name: changes
+          path: changes
+      - name: Check, push and report
+        working-directory: work
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MODE: ${{ needs.start.outputs.mode }}
+          BRANCH: ${{ needs.start.outputs.branch }}
+          RESULT: ${{ needs.work.outputs.result }}
+          PATCH: ${{ github.workspace }}/changes/build.patch
+        run: python3 "$GITHUB_WORKSPACE/main/scripts/ticket_build.py" publish

@@ -1,0 +1,58 @@
+name: Finish ticket
+
+# Tidies up when work ends. When an agent's pull request closes: deletes its branch, and
+# moves its ticket to Done if it was merged, or back to Backlog if it wasn't. (GitHub's
+# own "Closes #42" only works for pull requests into main.) When the owner closes an idea:
+# deletes its prototype branch.
+on:
+  pull_request:
+    types: [closed]
+  issues:
+    types: [closed]
+
+permissions: {}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: repos/${{ github.repository }}
+
+jobs:
+  pull-request:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - env:
+          BRANCH: ${{ github.head_ref }}
+          MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          gh api -X DELETE "$REPO/git/refs/heads/$BRANCH" || echo "Already deleted"
+          issue=$(echo "$BRANCH" | sed -nE 's|^agent/([0-9]+)-.*|\1|p')
+          if [ -z "$issue" ]; then exit 0; fi
+          if [ "$MERGED" = true ]; then
+            gh api -X PATCH "$REPO/issues/$issue" -f state=closed -f state_reason=completed --silent
+          else
+            gh api -X PATCH "$REPO/issues/$issue" -f status=Backlog --silent
+          fi
+
+  idea:
+    if: >-
+      github.event_name == 'issues' && github.event.sender.login == github.repository_owner &&
+      contains(github.event.issue.labels.*.name, 'idea')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh api "$REPO/git/matching-refs/heads/idea/$ISSUE-" --jq '.[].ref' | while read -r ref; do
+            gh api -X DELETE "$REPO/git/$ref"
+          done

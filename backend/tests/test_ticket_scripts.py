@@ -54,6 +54,8 @@ def github(monkeypatch, tmp_path):
         calls = []
 
         def gh(*args, check=True, input=None, **_):
+            if args[0] == "api" and "matching-refs" in args[1]:
+                return SimpleNamespace(stdout="[]")
             if args[0] == "api":
                 data = [comments[:1], comments[1:]] if "/comments" in args[1] else {"title": title, "body": body}
                 return SimpleNamespace(stdout=json.dumps(data))

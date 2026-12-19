@@ -33,7 +33,8 @@ def accepted(kind: str, title: str, body: str | None, comments: list[dict]) -> l
             continue
         if kind == "split" and CREATED in text:
             return "The tickets from this split were already created."
-        if "**Risk: " in text:
+        # The ticket checker's result, or an idea's, which may offer a ticket.
+        if "**Risk: " in text or TICKET.search(text):
             found = [m for m in TICKET.finditer(text) if m[1] == kind]
             break
     else:
@@ -81,6 +82,10 @@ def create_tickets(issue: str, ticket: dict, tickets: list[dict]) -> None:
             comment(issue, f"{CREATED}\nSplit into:\n" + "\n".join(f"- {u}" for u in urls)
                     + (f"\n\nSomething went wrong, so the last {left} still need copying by hand." if left else ""))
     gh("issue", "close", issue, "--reason", "not planned")
+    # An idea's prototype has done its job. Nothing to delete after a split.
+    repo = f"repos/{os.environ['GH_REPO']}/git"
+    for found in json.loads(gh("api", f"{repo}/matching-refs/heads/idea/{issue}-", capture_output=True).stdout):
+        gh("api", "-X", "DELETE", f"{repo}/{found['ref']}", "--silent", check=False)
 
 
 def main() -> None:
