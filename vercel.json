@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "agent/*": false, "idea/*": false } },
   "services": {
     "backend": {
       "root": "backend",

@@ -64,7 +64,16 @@ On startup the backend applies migrations, then syncs the word bank and the ques
 
 ### Testing without signing in
 
-With Clerk on, the main dev stack (backend on :8000, frontend on :5173) requires sign-in. For browser testing without it, run a second stack on :8001 and :5174 in dev-auth mode. It never touches the Clerk setup. Give it its own database so dev users never land in Supabase: Docker's local Postgres works (`docker compose up -d db`, reachable on port 5433). Environment variables override the `.env` file:
+For a quick look with sample data, run the demo backend. It needs no Docker, ignores `.env`, and its database is gone when you stop it:
+
+```bash
+cd backend && .venv/bin/python scripts/demo_server.py
+cd frontend && VITE_CLERK_PUBLISHABLE_KEY= GRE_API_TARGET=http://localhost:8001 npm run dev -- --port 5174
+```
+
+With Clerk on, the main dev stack (backend on :8000, frontend on :5173) requires sign-in, so this is a second stack on :8001 and :5174. It never touches the Clerk setup.
+
+To keep your test data between runs, give it a lasting database of its own, so dev users never land in Supabase: Docker's local Postgres works (`docker compose up -d db`, reachable on port 5433). Environment variables override the `.env` file:
 
 ```bash
 docker compose up -d db

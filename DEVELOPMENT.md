@@ -9,6 +9,7 @@ Everything needed to configure, test, and deploy GRE Prep, plus how its models a
 - [Configuration: Supabase and Clerk](#configuration-supabase-and-clerk)
 - [Deploy on Vercel](#deploy-on-vercel)
 - [CI (GitHub Actions)](#ci-github-actions)
+- [Branches](#branches)
 - [Ticket agents](#ticket-agents)
 - [How it works](#how-it-works)
   - [The comfort model](#the-comfort-model)
@@ -111,10 +112,11 @@ On Vercel the backend refuses to start unless Clerk sign-in and the approved-ema
 
 ## CI (GitHub Actions)
 
-`.github/workflows/ci.yml` runs on pushes to `main` and `dev`, on pull requests, weekly, and on demand (Actions → CI → Run workflow). It needs no secrets: the tests use a throwaway Postgres container and run with AI turned off. The four jobs:
+`.github/workflows/ci.yml` runs on pushes to `main` and `dev`, on pull requests, weekly, and on demand (Actions → CI → Run workflow). It needs no secrets: the tests use a throwaway Postgres container and run with AI turned off. The jobs:
 
 - **Secret scan.** `scripts/check-secrets.sh` checks that no `.env` file is committed and that `.gitignore` still ignores them. It also checks that `.env.example` holds only empty values and `<placeholders>`, and that no secret-sounding `VITE_` variable exists, since those are built into the public JavaScript. Then [gitleaks](https://github.com/gitleaks/gitleaks) scans the commits for keys and passwords, using its default rules plus Clerk secret keys and database URLs with a password (`.gitleaks.toml`). The weekly run scans the whole history.
 - **Backend tests.** `pytest` on Python 3.12 against Postgres 16.
+- **Branch name.** On pull requests, checks the branch follows the [standard](#branches).
 - **Frontend lint and build.** `npm ci`, ESLint, then `tsc` and `vite build`.
 - **Dependency vulnerabilities.** `pip-audit` on the pinned versions in `backend/constraints.txt`, and `npm audit` for high or critical issues in packages that ship to users.
 
@@ -122,14 +124,30 @@ On Vercel the backend refuses to start unless Clerk sign-in and the approved-ema
 
 **Tickets.** New issues use the forms in `.github/ISSUE_TEMPLATE/`: a ticket, with acceptance criteria, or an idea to prototype. [CLAUDE.md](CLAUDE.md) has the rules agents follow, including when a ticket is ready to build and how risk is rated.
 
+## Branches
+
+| Branch | For | Merges into | Made by |
+|---|---|---|---|
+| `main` | What's live | | |
+| `dev` | Finished work, ready for the next release | `main` | |
+| `agent/42-phone-practice` | Building ticket 42 | `dev` | The builder |
+| `idea/50-audio-quiz` | A throwaway prototype for ticket 50 | Never | The idea prototyper (planned) |
+| `feat/…`, `fix/…`, `chore/…`, `docs/…` | Work by hand: something new, a bug, upkeep, documentation | `dev` | You |
+
+Names are lowercase words joined by hyphens, such as `fix/streak-count`. Agent branches start with the ticket number, so each ticket has exactly one. CI fails a pull request whose branch doesn't follow this.
+
+When an agent's pull request is closed, `.github/workflows/finish-ticket.yml` deletes its branch and updates its ticket. Leave GitHub's own "Automatically delete head branches" setting off: merging `dev` into `main` could delete `dev`.
+
+Vercel doesn't deploy `agent/` or `idea/` branches (`git.deploymentEnabled` in `vercel.json`). A preview runs the branch's migrations against whichever database Vercel's Preview environment uses, and has that environment's keys.
+
 ## Ticket agents
 
-Claude agents work on tickets between two approvals by the owner: moving a ticket to Todo, and merging its pull request. Only the checker exists so far.
+Claude agents work on tickets between two approvals by the owner: moving a ticket to Todo, and merging its pull request. The checker and the builder exist so far.
 
 | Agent | Job | Model | Status |
 |---|---|---|---|
 | Ticket checker | Acceptance criteria, size and risk, and a cleaned-up draft of the ticket | Sonnet | Built |
-| Builder | Builds the ticket on its own branch, with tests | Opus | Planned |
+| Builder | Builds the ticket on its own branch, with tests, and opens a pull request | Opus | Built |
 | QA & Security | Tests every criterion in the running app, then reviews the change for security: access checks, student data kept separate, secrets, unsafe input, dependencies. Gives a verdict on each | Opus | Planned |
 | Idea prototyper | Tries an `idea` ticket in throwaway code and recommends building or dropping it | Sonnet | Planned |
 
@@ -143,6 +161,14 @@ The builder and QA & Security use the stronger model because their mistakes reac
 - **Untrusted text.** The repository is public, so other people's issues don't start it; the owner reads one first, then adds the label. The job running Claude can only read files in the checkout. Separate jobs without Claude post the result (`scripts/post_ticket_check.py`) and act on those two labels.
 - **Setup.** Run `claude setup-token` in a terminal and save the token as the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions). Runs count toward that Claude subscription's limits.
 - **Try it locally.** In Claude Code, ask the `ticket-checker` agent to check a ticket you paste in.
+
+**Builder.** `.github/workflows/build-ticket.yml` runs when the owner moves a ticket to Todo. It moves the ticket to In progress, builds it, opens a pull request into `dev`, and moves the ticket to In review. Merging the pull request closes the ticket.
+- **What it takes.** Tickets labeled `ready` with low or medium risk. Anything else goes back to Backlog with the reason.
+- **Asking for changes.** Comment on the pull request, then move the ticket back to Todo. It continues on the same branch.
+- **When it's stuck.** It asks in a comment on the ticket and moves it to Backlog. Answer there, then move it to Todo.
+- **What it can't do.** The job running Claude can't push or comment. A separate job takes its changes and runs `scripts/ticket_build.py`, which only ever pushes to the ticket's own branch. It refuses changes to anything CLAUDE.md rates high risk, including these workflows, sign-in, migrations and dependencies.
+- **CI.** GitHub doesn't run CI by itself on a workflow's pull request, so the builder starts it on the branch. GitHub may also offer an "Approve workflows to run" button there.
+- **Setup.** Turn on Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests", and import the branch rules above. To build a ticket without moving it, use Actions → Build ticket → Run workflow.
 
 ## How it works
 

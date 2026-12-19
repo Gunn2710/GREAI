@@ -1,0 +1,173 @@
+name: Build ticket
+
+# Builds a ticket when the owner moves it to Todo: on its own branch, ending in a pull
+# request into dev. Moving it to Todo again continues on that branch, using the owner's
+# comments on the pull request. How it works: DEVELOPMENT.md, "Ticket agents".
+on:
+  issues:
+    types: [status_changed]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Ticket number
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: build-ticket-${{ github.event.issue.number || inputs.issue }}
+
+env:
+  ISSUE: ${{ github.event.issue.number || inputs.issue }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  start:
+    name: Check it's approved
+    if: >-
+      github.event.sender.login == github.repository_owner &&
+      (github.event_name == 'workflow_dispatch' || github.event.status.name == 'Todo')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      go: ${{ steps.start.outputs.go }}
+      branch: ${{ steps.start.outputs.branch }}
+      ref: ${{ steps.start.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/ticket_build.py start
+      - uses: actions/upload-artifact@v4
+        if: steps.start.outputs.go == 'true'
+        with:
+          name: ticket
+          path: ticket.json
+          retention-days: 7
+
+  build:
+    name: Build and test
+    needs: start
+    if: needs.start.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # Claude runs here. It can change files on this machine, but can't push or comment.
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      result: ${{ steps.claude.outputs.structured_output }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gre
+          POSTGRES_PASSWORD: gre
+          POSTGRES_DB: gre_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gre -d gre_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      GRE_TEST_DATABASE_URL: postgresql://gre:gre@localhost:5432/gre_test
+      GRE_DEMO_DATABASE_URL: postgresql://gre:gre@localhost:5432/gre_demo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.start.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: backend/.python-version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the app and a browser driver
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/pip install -q -r backend/requirements-dev.txt -c backend/constraints.txt
+          npm ci --prefix frontend
+          echo "BROWSER_DIR=$RUNNER_TEMP/browser" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright-core@1.65.1
+          PGPASSWORD=gre psql -h localhost -U gre -d gre_test -c 'create database gre_demo'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ticket
+          path: ${{ runner.temp }}/ticket
+      - name: Build it
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" # commands it runs don't see the Claude token
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: Build the ticket in ${{ runner.temp }}/ticket/ticket.json.
+          claude_args: >-
+            --agent ticket-builder
+            --tools "Read,Edit,Write,Glob,Grep,Bash"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash"
+            --permission-mode acceptEdits
+            --add-dir ${{ runner.temp }}
+            --max-turns 250
+            --json-schema '{"type":"object","additionalProperties":false,"required":["status","summary","criteria","checks","notes"],"properties":{"status":{"enum":["built","blocked"]},"summary":{"type":"string","description":"What changed, in two or three plain sentences"},"criteria":{"type":"array","description":"Every acceptance criterion in the ticket, in order","items":{"type":"object","additionalProperties":false,"required":["criterion","done","how"],"properties":{"criterion":{"type":"string"},"done":{"type":"boolean"},"how":{"type":"string","description":"How you checked it, or why it is not done"}}}},"checks":{"type":"array","items":{"type":"string"},"description":"Each check you ran and its result"},"notes":{"type":"array","items":{"type":"string"},"description":"If blocked, what you need from the owner. Otherwise choices you made and other problems you noticed"}}}'
+      - name: Save the changes
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          git add --all
+          git diff --cached --binary --no-renames "$BASE" > "$RUNNER_TEMP/build.patch"
+          git diff --cached --stat "$BASE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: changes
+          path: ${{ runner.temp }}/build.patch
+          retention-days: 7
+
+  publish:
+    name: Push and open the pull request
+    needs: [start, build]
+    if: ${{ !cancelled() && needs.start.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+    steps:
+      # The script comes from main, never from the branch being built.
+      - uses: actions/checkout@v4
+        with:
+          path: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.base || 'dev' }}
+          path: work
+      - uses: actions/download-artifact@v4
+        continue-on-error: true # missing when the build failed
+        with:
+          name: changes
+          path: changes
+      - name: Check, push and open
+        working-directory: work
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ needs.start.outputs.branch }}
+          RESULT: ${{ needs.build.outputs.result }}
+          PATCH: ${{ github.workspace }}/changes/build.patch
+        run: python3 "$GITHUB_WORKSPACE/main/scripts/ticket_build.py" publish

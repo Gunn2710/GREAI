@@ -18,6 +18,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  branch:
+    name: Branch name
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          # The standard: DEVELOPMENT.md, "Branches".
+          if ! [[ "$BRANCH" =~ ^(dev|dependabot/.+|(agent|idea)/[0-9]+-[a-z0-9-]+|(feat|fix|chore|docs)/[a-z0-9-]+)$ ]]; then
+            echo "::error::'$BRANCH' doesn't follow the branch standard, such as feat/dark-mode or fix/streak-count"
+            exit 1
+          fi
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest

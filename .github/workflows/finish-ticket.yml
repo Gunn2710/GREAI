@@ -1,0 +1,36 @@
+name: Finish ticket
+
+# When an agent's pull request is closed: deletes its branch, and moves its ticket to
+# Done if it was merged, or back to Backlog if it wasn't. GitHub can't do this itself,
+# because "Closes #42" only works for pull requests into main.
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  finish:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (startsWith(github.head_ref, 'agent/') || startsWith(github.head_ref, 'idea/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
+          BRANCH: ${{ github.head_ref }}
+          MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          gh api -X DELETE "$REPO/git/refs/heads/$BRANCH" || echo "Already deleted"
+          issue=$(echo "$BRANCH" | sed -nE 's|^agent/([0-9]+)-.*|\1|p')
+          if [ -z "$issue" ]; then exit 0; fi
+          if [ "$MERGED" = true ]; then
+            gh api -X PATCH "$REPO/issues/$issue" -f state=closed -f state_reason=completed --silent
+          else
+            gh api -X PATCH "$REPO/issues/$issue" -f status=Backlog --silent
+          fi
