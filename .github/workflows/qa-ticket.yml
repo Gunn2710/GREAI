@@ -88,8 +88,6 @@ jobs:
       - name: Run the agent
         id: claude
         uses: anthropics/claude-code-action@v1
-        env:
-          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" # commands it runs don't see the Claude token
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}

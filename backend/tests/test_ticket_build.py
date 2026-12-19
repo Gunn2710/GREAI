@@ -435,6 +435,8 @@ def test_agents_and_workflows_fit_together():
     for name in [*build.AGENTS, "qa"]:
         assert "'" not in build.schema(name) and "\n" not in build.schema(name)  # it's passed on a command line
     for path in (ROOT / ".github/workflows").glob("*.yml"):
+        # On GitHub's machines this forces commands into a sandbox where none of them can run.
+        assert "SUBPROCESS_ENV_SCRUB" not in path.read_text(), path
         for job in yaml.safe_load(path.read_text())["jobs"].values():
             if any("claude-code-action" in step.get("uses", "") for step in job["steps"]):
                 assert set(job["permissions"].values()) == {"read"}, path
