@@ -19,3 +19,8 @@ runs:
         PGPASSWORD=gre psql -h localhost -U gre -d gre_test -c 'create database gre_demo'
         echo "GRE_TEST_DATABASE_URL=postgresql://gre:gre@localhost:5432/gre_test" >> "$GITHUB_ENV"
         echo "GRE_DEMO_DATABASE_URL=postgresql://gre:gre@localhost:5432/gre_demo" >> "$GITHUB_ENV"
+    # Fails here, in a few seconds, if the app or the browser can't run on this machine.
+    # Otherwise an agent finds out, after using up a run.
+    - name: Check that the app and the browser start
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/check.cjs"
