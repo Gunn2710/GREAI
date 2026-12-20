@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.db import SessionLocal, init_db  # noqa: E402
+from app.routers.admin import router as admin_router  # noqa: E402
 from app.routers.api import router  # noqa: E402
 from app.seed.items import sync_items  # noqa: E402
 from app.seed.seed import sync_bank  # noqa: E402
@@ -54,6 +55,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router)
+app.include_router(admin_router)
 if mcp_app:
     app.add_route(mcp_server.PATH, mcp_app)
     app.add_route(mcp_server.METADATA_PATH, mcp_app)

@@ -3,32 +3,32 @@
 `app/auth.py` proves who someone is; this decides whether they're let in. An
 account is created the first time someone signs in on the website.
 """
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy import ColumnElement, func, not_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Account, utcnow
+from app.services.tiers import COMPLIMENTARY, FREE
 
 SUSPENDED = "account_suspended"
 ADMIN_ONLY = "admin_only"
-
-FREE, COMPLIMENTARY = "free", "complimentary"
 
 DEV_ADMIN = "dev-user"  # the default user when there's no sign-in
 SEEN_EVERY = timedelta(days=1)
 
 
-def _named_in_settings(user_id: str) -> bool:
+def named_in_settings(user_id: str) -> bool:
     settings = get_settings()
     return user_id in settings.admin_user_ids or (settings.auth_mode == "dev" and user_id == DEV_ADMIN)
 
 
 def is_admin(account: Account) -> bool:
     """GRE_ADMIN_USER_IDS wins over the database, so the owner can't be locked out."""
-    return account.role == "admin" or _named_in_settings(account.user_id)
+    return account.role == "admin" or named_in_settings(account.user_id)
 
 
 def tier(account: Account) -> str:
@@ -38,8 +38,28 @@ def tier(account: Account) -> str:
     return FREE
 
 
+def tier_until(account: Account) -> str | None:
+    """The last day (UTC) of the tier they were given, if it's running and has an end."""
+    until = account.granted_until
+    if tier(account) == FREE or until is None:
+        return None
+    # The database hands times back in its own time zone.
+    return (until.astimezone(timezone.utc) - timedelta(days=1)).date().isoformat()
+
+
+def on_free_tier() -> ColumnElement[bool]:
+    """The same as tier(account) == FREE, for a query. Keep the two in step."""
+    granted = (Account.granted_tier.is_not(None) & (Account.granted_tier != FREE)
+               & (Account.granted_until.is_(None) | (Account.granted_until > utcnow())))
+    return not_(func.coalesce(granted, False))
+
+
+def is_active(account: Account) -> bool:
+    return account.status == "active" or named_in_settings(account.user_id)
+
+
 def require_active(account: Account) -> None:
-    if account.status != "active" and not _named_in_settings(account.user_id):
+    if not is_active(account):
         raise HTTPException(status.HTTP_403_FORBIDDEN, SUSPENDED)
 
 

@@ -34,6 +34,13 @@ def me(account: Account = Depends(current_account)):
             "tier": accounts.tier(account)}
 
 
+@router.get("/me/plan")
+def my_plan(account: Account = Depends(current_account), db: Session = Depends(get_db)):
+    """Your tier, when it ends, and the AI requests you have left."""
+    return {"tier": accounts.tier(account), "until": accounts.tier_until(account),
+            "ai": limits.allowance(db, account.user_id)}
+
+
 class ProfileIn(BaseModel):
     test_date: date | None = None
     target_verbal: int | None = Field(default=None, ge=130, le=170)
@@ -257,7 +264,7 @@ async def coach_chat_stream(body: CoachIn, user_id: str = Depends(current_user_i
 @router.get("/coach/history")
 def coach_history(user_id: str = Depends(current_user_id), db: Session = Depends(get_db)):
     """The student's saved chat with the coach, so it comes back after a refresh."""
-    return {"messages": coach.history(db, user_id), "remaining": limits.remaining(db, user_id)}
+    return {"messages": coach.history(db, user_id), **limits.allowance(db, user_id)}
 
 
 @router.get("/coach/notes")
@@ -299,4 +306,5 @@ def coach_clear(user_id: str = Depends(current_user_id), db: Session = Depends(g
 async def mnemonic(word_id: int, user_id: str = Depends(current_user_id), db: Session = Depends(get_db)):
     word = _word_or_404(db, word_id)
     with limits.metered(db, user_id):
-        return {"mnemonic": await claude.mnemonic(word)}
+        text = await claude.mnemonic(word)
+    return {"mnemonic": text, "remaining": limits.remaining(db, user_id)}

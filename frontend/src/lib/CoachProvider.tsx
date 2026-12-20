@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, ApiError } from './api'
-import { CoachContext, type CoachMessage, type CoachPage } from './coach'
+import { CoachContext, usedUp, type CoachMessage, type CoachPage } from './coach'
 import { useConfig } from './config'
+import type { Allowance } from './types'
 
 const OPEN_KEY = 'coach-open'
 const WIDE = '(min-width: 1024px)'
@@ -42,7 +43,11 @@ export function CoachProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [remaining, setRemaining] = useState<number | null>(null)
+  const [allowance, setAllowance] = useState<Allowance | null>(null)
+  const setRemaining = useCallback(
+    (remaining: number | null) => setAllowance((a) => a && { ...a, remaining }),
+    [],
+  )
   const [queued, setQueued] = useState<string | null>(null)
 
   // The saved chat is loaded once, so it survives a refresh (it's per account, on the server).
@@ -54,7 +59,7 @@ export function CoachProvider({ children }: { children: ReactNode }) {
       .then((res) => {
         if (cancelled) return
         setMessages(res.messages)
-        setRemaining(res.remaining)
+        setAllowance({ limit: res.limit, remaining: res.remaining, period: res.period })
       })
       .catch(() => {
         /* no saved chat to show: start empty */
@@ -68,7 +73,7 @@ export function CoachProvider({ children }: { children: ReactNode }) {
   const send = useCallback(
     async (text: string) => {
       const content = text.trim()
-      if (!content || busy) return false
+      if (!content || busy || usedUp(allowance)) return false
       const before = messages
       const reply: CoachMessage = { role: 'assistant', content: '', proposal: null, actions: [], pending: true }
       setMessages([...before, { role: 'user', content, proposal: null, actions: [] }, reply])
@@ -99,13 +104,23 @@ export function CoachProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         setError(e instanceof ApiError ? e.message : 'Something went wrong')
         setMessages(before)
+        // Over the limit, perhaps from another tab: show what's really left.
+        if (e instanceof ApiError && e.status === 429) {
+          api.plan().then(
+            ({ ai }) => {
+              setAllowance(ai)
+              if (usedUp(ai)) setError(null) // the chat says so itself
+            },
+            () => {},
+          )
+        }
         return false
       } finally {
         setBusy(false)
         setStatus(null)
       }
     },
-    [busy, messages, page],
+    [allowance, busy, messages, page, setRemaining],
   )
 
   const clear = useCallback(async () => {
@@ -135,8 +150,8 @@ export function CoachProvider({ children }: { children: ReactNode }) {
   }, [queued, loaded, busy, send])
 
   const value = useMemo(
-    () => ({ page, setPage, open, setOpen, messages, loaded, busy, status, error, remaining, send, clear, ask }),
-    [page, open, setOpen, messages, loaded, busy, status, error, remaining, send, clear, ask],
+    () => ({ page, setPage, open, setOpen, messages, loaded, busy, status, error, allowance, setRemaining, send, clear, ask }),
+    [page, open, setOpen, messages, loaded, busy, status, error, allowance, setRemaining, send, clear, ask],
   )
   return <CoachContext.Provider value={value}>{children}</CoachContext.Provider>
 }

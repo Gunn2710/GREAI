@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { PlanCard } from '@/components/PlanCard'
 import { ErrorAlert } from '@/components/Status'
 import { AccentPicker, ThemePicker } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
@@ -136,6 +137,8 @@ export default function Settings() {
           )}
         </CardContent>
       </Card>
+
+      <PlanCard />
 
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4">

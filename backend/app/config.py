@@ -36,9 +36,12 @@ class Settings(BaseSettings):
     ai_enabled: bool = True
     claude_model: str = "claude-opus-5-5"
     claude_fallbacks: bool = True  # server-side refusal fallbacks
-    # Claude requests each student may make per day (UTC): coach messages,
-    # mnemonics and graded sentences. 0 turns the limit off.
+    # Claude requests per day (UTC) on the complimentary tier: coach messages,
+    # mnemonics and graded sentences. 0 turns the limit off. The other tiers'
+    # limits are in app/services/tiers.py.
     ai_daily_limit: int = 60
+    # Claude requests per day (UTC) for all free accounts together. 0 = no AI on Free.
+    ai_free_daily_total: int = 200
 
     # Public address of the MCP server (app/mcp_server.py), which lets an outside
     # agent read a student's progress: https://<your-app>/api/mcp. Agents must use
