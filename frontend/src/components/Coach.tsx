@@ -11,8 +11,9 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { useCoach, type CoachMessage, type CoachPage } from '../lib/coach'
+import { usedUp, useCoach, type CoachMessage, type CoachPage } from '../lib/coach'
 import { COACH_FREE } from '../lib/routes'
+import type { Allowance } from '../lib/types'
 import { useConfig } from '../lib/config'
 import { Notes } from './CoachNotes'
 import { ActionCard, ProposalCard } from './CoachOffers'
@@ -96,7 +97,8 @@ export function Coach() {
  * bottom of the window); `panel` fills the side chat.
  */
 export function CoachChat({ variant, autoFocus = true }: { variant: 'page' | 'panel'; autoFocus?: boolean }) {
-  const { page, setOpen, messages, loaded, busy, status, error, remaining, send, clear } = useCoach()
+  const { page, setOpen, messages, loaded, busy, status, error, allowance, send, clear } = useCoach()
+  const done = usedUp(allowance)
   const navigate = useNavigate()
   const location = useLocation()
   const [draft, setDraft] = useState('')
@@ -245,7 +247,7 @@ export function CoachChat({ variant, autoFocus = true }: { variant: 'page' | 'pa
                   questions. I can also set things up for you, like a drill on words you mix up.
                 </p>
                 <div className="flex flex-col items-start gap-2">
-                  {[...starters, ...GENERAL].map((s) => (
+                  {(done ? [] : [...starters, ...GENERAL]).map((s) => (
                     <Starter key={s} text={s} onClick={() => submit(s)} disabled={busy} />
                   ))}
                 </div>
@@ -275,43 +277,62 @@ export function CoachChat({ variant, autoFocus = true }: { variant: 'page' | 'pa
           isPage ? 'sticky bottom-0 -mx-4 bg-background px-4 pt-3 pb-4' : 'border-t px-4 pt-3 pb-4',
         )}
       >
-        {messages.length > 0 && starters.length > 0 && !showNotes && (
+        {messages.length > 0 && starters.length > 0 && !showNotes && !done && (
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {starters.map((s) => (
               <Starter key={s} text={s} onClick={() => submit(s)} disabled={busy} small />
             ))}
           </div>
         )}
-        {hintWarning && (
+        {hintWarning && !done && (
           <p className="text-xs text-muted-foreground">
             I won't give the answer away before you answer, and asking about this question counts as a hint.
           </p>
         )}
-        <form onSubmit={onSubmit} className="flex items-end gap-2">
-          <Textarea
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ask your study coach…"
-            aria-label="Message the study coach"
-            maxLength={2000}
-            rows={1}
-            className="max-h-32 min-h-9 resize-none py-1.5"
-          />
-          <Button type="submit" size="icon" disabled={busy || !draft.trim()} aria-label="Send">
-            <SendHorizontal />
-          </Button>
-        </form>
-        {remaining !== null && remaining <= 10 && (
-          <p className="text-xs text-muted-foreground">
-            {remaining === 0
-              ? 'No AI requests left today. They reset at midnight UTC.'
-              : `${remaining} AI ${remaining === 1 ? 'request' : 'requests'} left today.`}
-          </p>
+        {done ? (
+          <div className="flex flex-col gap-1 text-sm">
+            <p className="font-medium">You've used your {allowance?.limit} free AI requests.</p>
+            <p className="text-muted-foreground">
+              This chat is saved, and everything else in the app works as before.
+            </p>
+          </div>
+        ) : (
+          <form onSubmit={onSubmit} className="flex items-end gap-2">
+            <Textarea
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Ask your study coach…"
+              aria-label="Message the study coach"
+              maxLength={2000}
+              rows={1}
+              className="max-h-32 min-h-9 resize-none py-1.5"
+            />
+            <Button type="submit" size="icon" disabled={busy || !draft.trim()} aria-label="Send">
+              <SendHorizontal />
+            </Button>
+          </form>
         )}
+        <Left allowance={allowance} />
       </div>
     </div>
+  )
+}
+
+/** How many AI requests are left: always on Free, and once it's getting low otherwise. */
+function Left({ allowance }: { allowance: Allowance | null }) {
+  if (!allowance || allowance.remaining === null || usedUp(allowance)) return null
+  const { limit, remaining, period } = allowance
+  if (period === 'day' && remaining > 10) return null
+  return (
+    <p className="text-xs text-muted-foreground">
+      {period === 'total'
+        ? `${remaining} of ${limit} free AI requests left.`
+        : remaining === 0
+          ? 'No AI requests left today. They reset at midnight UTC.'
+          : `${remaining} AI ${remaining === 1 ? 'request' : 'requests'} left today.`}
+    </p>
   )
 }
 

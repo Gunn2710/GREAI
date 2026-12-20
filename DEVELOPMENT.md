@@ -26,7 +26,8 @@ Everything needed to configure, test, and deploy GRE Prep, plus how its models a
 
 ```
 backend/                FastAPI (Python 3.12)
-  app/routers/api.py      every API route
+  app/routers/api.py      every API route for students
+  app/routers/admin.py    the admin page's routes
   app/services/           study loop, practice, placement, stats, study coach
   app/mcp_server.py       read-only MCP server for outside agents
   app/items/              question types (vocab, verbal, quant)
@@ -102,12 +103,14 @@ Access is limited in three layers. Clerk's sign-up restrictions only stop *new* 
 
 To give someone access, invite them in Clerk and add their email to `GRE_ALLOWED_EMAILS`, then restart the backend.
 
-**Roles.** Everyone is a `student`; an `admin` can also use admin routes. There's no admin page yet.
+**Roles.** Everyone is a `student`; an `admin` also gets the Admin page (`/admin`, `app/routers/admin.py`, `src/pages/Admin.tsx`).
+- **What admins can do.** Find people by email or user id, give them a tier (with a last day if it should end), and suspend or restore them. They see how many AI requests someone made, never their chats, notes, sentences or answers. They can't suspend themselves or anyone in `GRE_ADMIN_USER_IDS`.
+- **Suspending.** It takes effect on the person's next request, on the website and through agents. They see an "Account suspended" screen, and their data is kept.
 - **First admin.** Put your Clerk user id (Clerk dashboard → Users) in `GRE_ADMIN_USER_IDS`. Those accounts are always active admins, whatever the database says, so you can't be locked out. It takes ids, not emails, so nobody can become an admin by signing up with someone's address. Without it the app still runs, but nobody is an admin unless the database says so.
-- **In code.** Routes depend on `current_user_id`, which also checks the account. Admin routes use `require_admin`, on the whole router. `test_every_route_needs_sign_in_and_admin_routes_need_an_admin` fails for a route that's left open.
-- **Dev mode.** `dev-user` is an admin; every other dev user is a student.
+- **In code.** The interface hides what someone can't use (`useAccount` in `src/lib/account.ts`), but the server is what refuses. Routes depend on `current_user_id`, which also checks the account. Admin routes use `require_admin`, on the whole router. `test_every_route_needs_sign_in_and_admin_routes_need_an_admin` fails for a route that's left open.
+- **Dev mode.** `dev-user` is an admin; every other dev user is a student. Switch between them in Settings.
 
-**Tiers.** An account has a tier, `complimentary` or `free`, worked out on each request from what it was granted (`granted_tier`, `granted_until`). Everyone is complimentary for now, and tiers don't change anything yet. `GET /api/me` returns the role and tier.
+**Tiers.** An account is on `free`, `plus` or `complimentary`, worked out on each request from what an admin gave it (`granted_tier`, `granted_until`), so it ends on its own. Tiers only change how much AI someone gets (see [AI features](#ai-features-claude)). Everyone who signs in gets `complimentary` for now. `GET /api/me` returns the role and tier.
 
 ## Deploy on Vercel
 
@@ -299,7 +302,19 @@ Students can save their own sentence with any word (`word_sentences` table, `PUT
 
 All of them use `claude-opus-5-5` by default (`GRE_CLAUDE_MODEL`), with server-side refusal fallbacks turned on. Prompts always include the word's verified entry, so Claude explains the app's answer key instead of inventing its own. Set `GRE_AI_ENABLED=false` to run without credentials; the coach and mnemonics are then hidden, and usage questions are never served.
 
-**Daily limit.** Each student gets `GRE_AI_DAILY_LIMIT` Claude requests per day (default 60, reset at midnight UTC; `0` turns it off). A request is one coach message, mnemonic, or graded sentence, however many API calls it takes. Requests and tokens, including cache reads and writes, are recorded per student per day in `ai_usage` (`app/services/limits.py`). Past the limit the coach and mnemonics return 429, and Vocab stops serving questions that need Claude to grade them; one already on screen is still graded.
+**Limits.** How many Claude requests someone gets depends on their [tier](#who-can-use-the-app) (`app/services/tiers.py`). A request is one coach message, mnemonic, or graded sentence, however many API calls it takes. Days run from midnight UTC.
+
+| Tier | Claude requests | Sentence questions in Vocab |
+|---|---|---|
+| Free | 3 in total, counting everything the person has ever used | Never served |
+| Plus | 30 a day | Yes |
+| Complimentary | `GRE_AI_DAILY_LIMIT` a day (default 60; `0` means no limit) | Yes |
+
+- **Shared cap.** All Free accounts together get `GRE_AI_FREE_DAILY_TOTAL` requests a day (default 200; `0` turns AI off for Free), so signing up many times can't run up the bill.
+- **Counting.** A request is counted before Claude is called, one at a time per person, so many sent at once can't pass the limit (`app/services/limits.py`). It's given back if it fails before Claude answers, but not if the student disconnects.
+- **What people see.** Settings shows their tier, when it ends and what's left (`GET /api/me/plan`, `PlanCard.tsx`). The coach shows what's left too: always on Free, otherwise from 10 down. Once Free is used up, a note replaces its message box and the saved chat stays readable.
+- **Past the limit.** The coach and mnemonics return 429, and Vocab stops serving questions that need Claude to grade them. One already on screen is still graded, up to 5 past the limit.
+- **Records.** Requests and tokens, including cache reads and writes, are kept per student per day in `ai_usage`.
 
 ## MCP server
 

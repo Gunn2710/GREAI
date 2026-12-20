@@ -36,7 +36,9 @@ export default function WordPage() {
     setMnemonicBusy(true)
     setError(null)
     try {
-      setMnemonic((await api.mnemonic(id)).mnemonic)
+      const res = await api.mnemonic(id)
+      setMnemonic(res.mnemonic)
+      coach.setRemaining(res.remaining)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not create a mnemonic')
     } finally {

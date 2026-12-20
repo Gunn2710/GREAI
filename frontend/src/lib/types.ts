@@ -11,6 +11,46 @@ export interface AppConfig {
   loaded: boolean
 }
 
+export type TierName = 'free' | 'plus' | 'complimentary'
+
+/** Who the server says you are. */
+export interface Me {
+  user_id: string
+  role: 'student' | 'admin'
+  tier: TierName
+}
+
+/** How much AI someone may use: `limit` requests a day or in total (null = no limit). */
+export interface Allowance {
+  limit: number | null
+  remaining: number | null
+  period: 'day' | 'total'
+}
+
+export interface Plan {
+  tier: TierName
+  /** The last day of the tier (YYYY-MM-DD), if it ends. */
+  until: string | null
+  ai: Allowance
+}
+
+/** Someone on the admin page. */
+export interface Person extends Me {
+  email: string | null
+  status: 'active' | 'suspended'
+  /** The last day of a tier they were given (YYYY-MM-DD), if it ends. */
+  tier_until: string | null
+  joined: string
+  last_seen: string | null
+  ai_requests: { today: number; last_30_days: number; total: number }
+}
+
+export interface People {
+  people: Person[]
+  /** How many match; `people` has at most the first 100. */
+  total: number
+}
+
 export interface Profile {
   test_date: string | null
   target_verbal: number | null

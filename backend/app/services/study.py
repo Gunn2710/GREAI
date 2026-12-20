@@ -231,8 +231,8 @@ def next_item(db: Session, user_id: str, fmt: str = "mixed", focus: str = "revie
         }
 
     word = db.get(Word, card.word_id)
-    # Past today's AI limit, skip questions that need Claude to grade them.
-    ai_ok = claude.enabled and limits.allowed(db, user_id)
+    # On Free and past the AI limit, skip questions that need Claude to grade them.
+    ai_ok = claude.enabled and limits.sentences_allowed(db, user_id)
     mode = eb.model.choose_mode(eb.card_to_engine(card), random.random(), ai_ok)
     built, type_name = None, None
     for type_name in mode_chain(eb.NAME_BY_MODE[mode], fmt):
@@ -303,10 +303,14 @@ async def answer(
     confidence: str | None,
 ) -> dict:
     item = _get_open_item(db, user_id, item_id)
-    # A sentence graded by Claude counts toward the daily limit, but a question
-    # already on screen is always graded.
-    with limits.metered(db, user_id, check=False):
-        grade = await get_item_type(item.item_type).grade(db, item, response)
+    grading = get_item_type(item.item_type).grade
+    if item.item_type == "usage":
+        # Graded by Claude, so it counts toward the AI limit (with a little room for
+        # a question that was already on screen).
+        with limits.metered(db, user_id, grace=limits.SENTENCE_GRACE):
+            grade = await grading(db, item, response)
+    else:
+        grade = await grading(db, item, response)
 
     card = db.get(Card, (user_id, item.word_id))
     params = get_params(db, user_id)

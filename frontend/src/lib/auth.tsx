@@ -4,19 +4,45 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AppLoading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { api, ApiError, setTokenProvider } from './api'
+import { AccountContext } from './account'
+import { api, ApiError, getDevUser, setDevUser, setTokenProvider, SUSPENDED } from './api'
 import { clerkEnabled } from './clerk'
+import type { Me } from './types'
 
 /** Clerk is on when a publishable key is configured (VITE_CLERK_PUBLISHABLE_KEY in the root .env). */
 
-type Access = 'checking' | 'approved' | 'denied'
+type Access = 'checking' | 'approved' | 'denied' | 'suspended'
+
+/** Asks the server whether this user may use the app, and as what. */
+function useAccess(who: string | null | undefined): { state: Access; me: Me | null } {
+  const [access, setAccess] = useState<{ who: string; state: Access; me: Me | null } | null>(null)
+
+  useEffect(() => {
+    if (!who) return
+    let cancelled = false
+    api
+      .me()
+      .then((me) => !cancelled && setAccess({ who, state: 'approved', me }))
+      .catch((e) => {
+        if (cancelled) return
+        // Only a refusal blocks the app; other errors surface on the pages.
+        const refused = e instanceof ApiError && e.status === 403
+        const state = !refused ? 'approved' : e.message === SUSPENDED ? 'suspended' : 'denied'
+        setAccess({ who, state, me: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [who])
+
+  return access && access.who === who ? access : { state: 'checking', me: null }
+}
 
 /** Shows Clerk's sign-in until there is a session, checks with the API that
  *  the account is approved, then sends every API request with the session
  *  token. Must render inside <ClerkProvider>. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, userId, getToken } = useAuth()
-  const [access, setAccess] = useState<{ userId: string | null; state: Access }>({ userId: null, state: 'checking' })
 
   if (isSignedIn) {
     // Set during render, not in an effect: children's effects (their first API
@@ -24,24 +50,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setTokenProvider(() => getToken())
   }
 
-  useEffect(() => {
-    if (!isSignedIn || !userId) return
-    let cancelled = false
-    api
-      .me()
-      .then(() => !cancelled && setAccess({ userId, state: 'approved' }))
-      .catch((e) => {
-        if (cancelled) return
-        // Only "not approved" blocks the app; other errors surface on the pages.
-        const denied = e instanceof ApiError && e.status === 403
-        setAccess({ userId, state: denied ? 'denied' : 'approved' })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [isSignedIn, userId])
+  const { state, me } = useAccess(isSignedIn ? userId : null)
 
-  if (!isLoaded || (isSignedIn && (access.userId !== userId || access.state === 'checking'))) {
+  if (!isLoaded || (isSignedIn && state === 'checking')) {
     return <AppLoading />
   }
   if (!isSignedIn) {
@@ -52,27 +63,60 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </AuthScreen>
     )
   }
-  if (access.state === 'denied') return <NotApproved />
-  return <>{children}</>
+  if (state === 'denied') return <NotApproved />
+  if (state === 'suspended') return <Suspended action={<SignOut />} />
+  return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>
+}
+
+/** The same check without sign-in (dev mode), for the user id picked in Settings. */
+export function DevGate({ children }: { children: ReactNode }) {
+  const { state, me } = useAccess(getDevUser())
+  if (state === 'checking') return <AppLoading />
+  if (state === 'suspended') {
+    const switchBack = () => {
+      setDevUser('dev-user')
+      window.location.assign('/')
+    }
+    return <Suspended action={<Button onClick={switchBack}>Switch to dev-user</Button>} />
+  }
+  return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>
 }
 
 function NotApproved() {
   const { user } = useUser()
   return (
+    <Refused title="Access not approved" action={<SignOut />}>
+      {user?.primaryEmailAddress?.emailAddress ?? 'This account'} isn't on the approved list for this app. Sign in with
+      an approved account, or ask the owner for access.
+    </Refused>
+  )
+}
+
+function Suspended({ action }: { action: ReactNode }) {
+  return (
+    <Refused title="Account suspended" action={action}>
+      You can't use the app right now. Your progress is saved. If you think this is a mistake, contact the owner.
+    </Refused>
+  )
+}
+
+function SignOut() {
+  return (
+    <SignOutButton>
+      <Button>Sign out</Button>
+    </SignOutButton>
+  )
+}
+
+function Refused({ title, action, children }: { title: string; action: ReactNode; children: ReactNode }) {
+  return (
     <AuthScreen>
       <Card className="w-full max-w-sm text-center">
         <CardHeader>
-          <CardTitle className="text-lg">Access not approved</CardTitle>
-          <CardDescription>
-            {user?.primaryEmailAddress?.emailAddress ?? 'This account'} isn't on the approved list for this app. Sign
-            in with an approved account, or ask the owner for access.
-          </CardDescription>
+          <CardTitle className="text-lg">{title}</CardTitle>
+          <CardDescription>{children}</CardDescription>
         </CardHeader>
-        <CardContent>
-          <SignOutButton>
-            <Button>Sign out</Button>
-          </SignOutButton>
-        </CardContent>
+        <CardContent>{action}</CardContent>
       </Card>
     </AuthScreen>
   )

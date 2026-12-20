@@ -6,6 +6,7 @@ import { TopLoader } from '@/components/Loading'
 import { ErrorAlert, LoadingCard } from '@/components/Status'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { cn } from '@/lib/utils'
+import { useAccount } from './lib/account'
 import { AccountButton } from './lib/auth'
 import { clerkEnabled } from './lib/clerk'
 import { useConfig } from './lib/config'
@@ -28,6 +29,7 @@ const Words = lazy(pages.words)
 const WordPage = lazy(pages.word)
 const Settings = lazy(pages.settings)
 const Placement = lazy(pages.placement)
+const Admin = lazy(() => import('./pages/Admin')) // not preloaded: only admins can open it
 
 /** Once the first page has loaded, fetch the others in the background so
  * switching tabs doesn't wait on the network. */
@@ -47,6 +49,7 @@ const NAV = [
 
 export default function App() {
   const config = useConfig()
+  const isAdmin = useAccount()?.role === 'admin'
   useApplyTheme()
   useEffect(preloadPages, [])
   // The study coach is a side chat (or its bubble) on every page, and can go full screen at /chat.
@@ -72,7 +75,7 @@ export default function App() {
             GRE Prep
           </NavLink>
           <nav className="order-last -mx-4 flex w-[calc(100%+2rem)] overflow-x-auto px-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:gap-1 sm:p-0">
-            {NAV.map((item) => (
+            {(isAdmin ? [...NAV, { to: '/admin', label: 'Admin' }] : NAV).map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -111,6 +114,7 @@ export default function App() {
             <Route path="/words" element={<Words />} />
             <Route path="/words/:id" element={<WordPage />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/admin" element={isAdmin ? <Admin /> : <Navigate to="/" replace />} />
           </Routes>
         </Suspense>
       </main>

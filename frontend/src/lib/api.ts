@@ -1,13 +1,18 @@
 import type {
+  Allowance,
   AnswerResult,
   AppConfig,
   CoachEvent,
   CoachNote,
   Confidence,
   Hint,
+  Me,
   NextResponse,
+  People,
+  Person,
   PlacementResult,
   PlacementStep,
+  Plan,
   PracticeItem,
   PracticeKind,
   PracticeResult,
@@ -18,6 +23,7 @@ import type {
   Stats,
   StudyFocus,
   StudyFormat,
+  TierName,
   WordDetail,
   WordListEntry,
   CardSummary,
@@ -54,6 +60,9 @@ export function setDevUser(id: string) {
   }
 }
 
+/** The server's answer for a suspended account (the sign-in gate in auth.tsx shows a screen for it). */
+export const SUSPENDED = 'account_suspended'
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -78,6 +87,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     } catch {
       /* non-JSON error body */
     }
+    // Suspended while using the app: start over, so the sign-in gate can say so.
+    if (detail === SUSPENDED && path !== '/me') window.location.reload()
     throw new ApiError(res.status, detail)
   }
   return res
@@ -146,7 +157,8 @@ const post = <T>(path: string, body?: unknown) =>
 
 export const api = {
   config: () => request<AppConfig>('/config'),
-  me: () => request<{ user_id: string }>('/me'),
+  me: () => request<Me>('/me'),
+  plan: () => request<Plan>('/me/plan'),
   profile: () => request<Profile>('/me/profile'),
   saveProfile: (p: Profile) => request<Profile>('/me/profile', { method: 'PUT', body: JSON.stringify(p) }),
 
@@ -187,11 +199,24 @@ export const api = {
       body: JSON.stringify({ sentence }),
     }),
   coachStream,
-  coachHistory: () => request<{ messages: SavedChatMessage[]; remaining: number | null }>('/coach/history'),
+  coachHistory: () => request<{ messages: SavedChatMessage[] } & Allowance>('/coach/history'),
   coachNotes: () => request<{ notes: CoachNote[] }>('/coach/notes'),
   deleteCoachNote: (id: number) => request<{ notes: CoachNote[] }>(`/coach/notes/${id}`, { method: 'DELETE' }),
   reviewNow: (wordIds: number[]) => post<{ due_now: number }>('/study/review-now', { word_ids: wordIds }),
   markKnown: (id: number) => post<{ card: CardSummary }>(`/words/${id}/known`),
   clearCoachHistory: () => request<{ messages: SavedChatMessage[] }>('/coach/history', { method: 'DELETE' }),
-  mnemonic: (id: number) => post<{ mnemonic: string }>(`/words/${id}/mnemonic`),
+  mnemonic: (id: number) => post<{ mnemonic: string; remaining: number | null }>(`/words/${id}/mnemonic`),
+
+  // Admins only.
+  people: (search: string) => request<People>(`/admin/people?search=${encodeURIComponent(search)}`),
+  setTier: (userId: string, tier: TierName, until: string | null) =>
+    request<Person>(`/admin/people/${encodeURIComponent(userId)}/tier`, {
+      method: 'PUT',
+      body: JSON.stringify({ tier, until }),
+    }),
+  setStatus: (userId: string, status: Person['status']) =>
+    request<Person>(`/admin/people/${encodeURIComponent(userId)}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    }),
 }

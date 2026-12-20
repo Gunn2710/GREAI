@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect } from 'react'
-import type { SavedChatMessage } from './types'
+import type { Allowance, SavedChatMessage } from './types'
 
 /** What's on screen, so the coach can talk about it. */
 export type CoachPage =
@@ -25,8 +25,10 @@ export interface CoachState {
   /** What the coach is doing before its reply starts, e.g. "Looking at your weak spots". */
   status: string | null
   error: string | null
-  /** AI requests left today, or null when there is no limit. */
-  remaining: number | null
+  /** The AI requests this student may make and has left; null until the chat is loaded. */
+  allowance: Allowance | null
+  /** Note what's left after using AI somewhere else (a mnemonic). */
+  setRemaining: (remaining: number | null) => void
   /** Send a message; resolves false if it failed (the chat is left as it was). */
   send: (text: string) => Promise<boolean>
   /** Start a new chat. */
@@ -34,6 +36,9 @@ export interface CoachState {
   /** Open the side chat and send `text`. */
   ask: (text: string) => void
 }
+
+/** Out of AI requests for good (Free), not just until tomorrow. */
+export const usedUp = (a: Allowance | null) => a?.period === 'total' && a.remaining === 0
 
 export const CoachContext = createContext<CoachState | null>(null)
 
