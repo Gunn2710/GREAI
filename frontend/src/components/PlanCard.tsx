@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { AskForMore } from '@/components/AskForMore'
 import { ErrorAlert } from '@/components/Status'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -7,7 +8,7 @@ import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TIER_LABEL } from '../lib/account'
 import { api, ApiError } from '../lib/api'
-import { useCoach } from '../lib/coach'
+import { usedUp, useCoach } from '../lib/coach'
 import type { Allowance, Plan } from '../lib/types'
 
 /** Your tier, when it ends and the AI requests you have left, for the Settings page. */
@@ -23,9 +24,9 @@ export function PlanCard() {
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not reach the server'))
   }, [])
 
-  // Again when the coach, which can be open next to this card, uses a request.
-  const remaining = useCoach().allowance?.remaining
-  useEffect(load, [load, remaining])
+  // Again when the coach, which can be open next to this card, uses or asks for requests.
+  const { allowance } = useCoach()
+  useEffect(load, [load, allowance?.remaining, allowance?.asking])
 
   return (
     <Card>
@@ -76,13 +77,22 @@ export function PlanCard() {
 
 function AiLeft({ ai }: { ai: Allowance }) {
   if (ai.limit === null || ai.remaining === null) return <p className="text-sm">No limit on AI requests.</p>
-  const daily = ai.period === 'day'
-  const text = `${ai.remaining} of ${ai.limit} ${daily ? '' : 'free '}AI requests left${daily ? ' today' : ''}`
+  const weekly = ai.period === 'week'
+  const left = ai.remaining - ai.extra
+  const text = `${left} of ${ai.limit} AI requests left ${weekly ? 'this week' : 'today'}`
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm font-medium">{text}</p>
-      <Progress value={(ai.remaining / ai.limit) * 100} aria-label={text} />
-      {daily && <p className="text-xs text-muted-foreground">They reset at midnight UTC.</p>}
+      <Progress value={(left / ai.limit) * 100} aria-label={text} />
+      {ai.extra > 0 && (
+        <p className="text-sm">
+          Plus {ai.extra} extra, used once those run out. {ai.extra === 1 ? "It doesn't" : "They don't"} expire.
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {weekly ? 'You get a new set every Monday (midnight UTC).' : 'They reset at midnight UTC.'}
+      </p>
+      {usedUp(ai) && <AskForMore allowance={ai} />}
     </div>
   )
 }

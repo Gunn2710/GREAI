@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { TIER_LABEL, TIERS, useAccount } from '../lib/account'
+import { TIER_LABEL, TIERS, useAccount, useRefreshAccount } from '../lib/account'
 import { api, ApiError } from '../lib/api'
 import type { People, Person, TierName } from '../lib/types'
 
@@ -145,6 +145,7 @@ function PersonRow({
             </span>
           </span>
           <span className="flex gap-1">
+            {person.asked_at && <Badge>Wants more AI</Badge>}
             {person.role === 'admin' && <Badge variant="outline">Admin</Badge>}
             {person.status === 'suspended' ? (
               <Badge variant="destructive">Suspended</Badge>
@@ -162,8 +163,10 @@ function PersonRow({
 
 function PersonDetails({ person, onChange }: { person: Person; onChange: (p: Person) => void }) {
   const me = useAccount()
+  const refreshAccount = useRefreshAccount()
   const [tier, setTier] = useState<TierName>(person.tier)
   const [until, setUntil] = useState(person.tier_until ?? '')
+  const [extra, setExtra] = useState('10')
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -171,6 +174,7 @@ function PersonDetails({ person, onChange }: { person: Person; onChange: (p: Per
   const ai = person.ai_requests
   const unchanged = tier === person.tier && (tier === 'free' || until === (person.tier_until ?? ''))
   const dateId = `until-${person.user_id}`
+  const extraId = `extra-${person.user_id}`
 
   async function run(change: () => Promise<Person>) {
     setBusy(true)
@@ -182,6 +186,7 @@ function PersonDetails({ person, onChange }: { person: Person; onChange: (p: Per
       setTier(changed.tier)
       setUntil(changed.tier_until ?? '')
       setSaved(true)
+      if (person.asked_at && !changed.asked_at) refreshAccount() // one fewer waiting, in the menu
     } catch (e) {
       setError(message(e))
     } finally {
@@ -195,12 +200,18 @@ function PersonDetails({ person, onChange }: { person: Person; onChange: (p: Per
     run(() => api.setTier(person.user_id, tier, tier === 'free' ? null : until || null))
   }
 
+  function give(e: FormEvent) {
+    e.preventDefault()
+    run(() => api.giveExtra(person.user_id, Number(extra)))
+  }
+
   return (
     <div className="flex flex-col gap-5 border-t bg-muted/40 p-4">
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-5">
         <Fact label="Joined">{day(person.joined)}</Fact>
         <Fact label="AI, last 30 days">{ai.last_30_days}</Fact>
         <Fact label="AI, ever">{ai.total}</Fact>
+        <Fact label="Extra requests left">{person.extra_requests}</Fact>
         <Fact label="User id">
           <span className="text-xs break-all">{person.user_id}</span>
         </Fact>
@@ -248,6 +259,40 @@ function PersonDetails({ person, onChange }: { person: Person; onChange: (p: Per
             Save tier
           </Button>
         </div>
+      </form>
+
+      <form className="flex flex-col gap-3 border-t pt-4" onSubmit={give}>
+        {person.asked_at && <p className="text-sm">Asked for more AI requests on {day(person.asked_at)}.</p>}
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor={extraId}>Extra AI requests</Label>
+            <Input
+              id={extraId}
+              type="number"
+              className="h-11 w-28 sm:h-9"
+              min={1}
+              max={500}
+              required
+              value={extra}
+              onChange={(e) => setExtra(e.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="outline" className="h-11 sm:h-9" disabled={busy}>
+            Give extra
+          </Button>
+          {person.asked_at && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 sm:h-9"
+              disabled={busy}
+              onClick={() => run(() => api.giveExtra(person.user_id, 0))}
+            >
+              Decline
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">Used after their plan's own requests run out. They don't expire.</p>
       </form>
 
       {person.user_id !== me?.user_id && (

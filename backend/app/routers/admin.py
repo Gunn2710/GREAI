@@ -27,7 +27,7 @@ def _person_or_404(user_id: str, db: Session = Depends(get_db)) -> Account:
 
 @router.get("/people")
 def list_people(search: str = Query(default="", max_length=200), db: Session = Depends(get_db)):
-    """Everyone with an account, most recently seen first."""
+    """Everyone with an account: those asking for more AI first, then most recently seen."""
     return people.find(db, search.strip())
 
 
@@ -39,6 +39,15 @@ class TierIn(BaseModel):
 @router.put("/people/{user_id}/tier")
 def set_tier(body: TierIn, person: Account = Depends(_person_or_404), db: Session = Depends(get_db)):
     return people.set_tier(db, person, body.tier, body.until)
+
+
+class ExtraIn(BaseModel):
+    requests: int = Field(ge=0, le=500)  # 0 = decline
+
+
+@router.post("/people/{user_id}/extra")
+def give_extra(body: ExtraIn, person: Account = Depends(_person_or_404), db: Session = Depends(get_db)):
+    return people.answer_request(db, person, body.requests)
 
 
 class StatusIn(BaseModel):

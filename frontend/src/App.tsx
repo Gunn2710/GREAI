@@ -49,7 +49,9 @@ const NAV = [
 
 export default function App() {
   const config = useConfig()
-  const isAdmin = useAccount()?.role === 'admin'
+  const account = useAccount()
+  const isAdmin = account?.role === 'admin'
+  const adminLink = { to: '/admin', label: account?.waiting ? `Admin (${account.waiting})` : 'Admin', end: false }
   useApplyTheme()
   useEffect(preloadPages, [])
   // The study coach is a side chat (or its bubble) on every page, and can go full screen at /chat.
@@ -75,7 +77,7 @@ export default function App() {
             GRE Prep
           </NavLink>
           <nav className="order-last -mx-4 flex w-[calc(100%+2rem)] overflow-x-auto px-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:gap-1 sm:p-0">
-            {(isAdmin ? [...NAV, { to: '/admin', label: 'Admin' }] : NAV).map((item) => (
+            {(isAdmin ? [...NAV, adminLink] : NAV).map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

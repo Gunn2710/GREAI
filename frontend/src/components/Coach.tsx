@@ -15,6 +15,7 @@ import { usedUp, useCoach, type CoachMessage, type CoachPage } from '../lib/coac
 import { COACH_FREE } from '../lib/routes'
 import type { Allowance } from '../lib/types'
 import { useConfig } from '../lib/config'
+import { AskForMore } from './AskForMore'
 import { Notes } from './CoachNotes'
 import { ActionCard, ProposalCard } from './CoachOffers'
 
@@ -290,12 +291,15 @@ export function CoachChat({ variant, autoFocus = true }: { variant: 'page' | 'pa
           </p>
         )}
         {done ? (
-          <div className="flex flex-col gap-1 text-sm">
-            <p className="font-medium">You've used your {allowance?.limit} free AI requests.</p>
-            <p className="text-muted-foreground">
-              This chat is saved, and everything else in the app works as before.
-            </p>
-          </div>
+          allowance && (
+            <div className="flex flex-col gap-2 text-sm">
+              <p className="font-medium">You've used this week's {allowance.limit} AI requests.</p>
+              <p className="text-muted-foreground">
+                You get {allowance.limit} more on Monday. This chat is saved, and the rest of the app works as before.
+              </p>
+              <AskForMore allowance={allowance} />
+            </div>
+          )
         ) : (
           <form onSubmit={onSubmit} className="flex items-end gap-2">
             <Textarea
@@ -323,12 +327,12 @@ export function CoachChat({ variant, autoFocus = true }: { variant: 'page' | 'pa
 /** How many AI requests are left: always on Free, and once it's getting low otherwise. */
 function Left({ allowance }: { allowance: Allowance | null }) {
   if (!allowance || allowance.remaining === null || usedUp(allowance)) return null
-  const { limit, remaining, period } = allowance
+  const { limit, remaining, period, extra } = allowance
   if (period === 'day' && remaining > 10) return null
   return (
     <p className="text-xs text-muted-foreground">
-      {period === 'total'
-        ? `${remaining} of ${limit} free AI requests left.`
+      {period === 'week'
+        ? `${remaining - extra} of ${limit} AI requests left this week${extra > 0 ? `, plus ${extra} extra` : ''}.`
         : remaining === 0
           ? 'No AI requests left today. They reset at midnight UTC.'
           : `${remaining} AI ${remaining === 1 ? 'request' : 'requests'} left today.`}

@@ -1,7 +1,7 @@
 """How much Claude each tier gets, and that the limits can't be beaten."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
@@ -14,14 +14,18 @@ from app.services import accounts, ai, limits, tiers
 from tests.test_api import FakeClaude, _coach, _text, headers
 
 
+MONDAY = utcnow().weekday()  # days ago
+
+
 @pytest.fixture
 def person(client, db):  # `client` starts the app, which creates the tables
     """Makes someone on a tier, with the AI requests they've already used: {days ago: requests}."""
     db.execute(delete(AIUsage))  # the site-wide count sees everyone
     db.commit()
 
-    def make(user_id, tier=None, used=None, until=None):
-        db.merge(Account(user_id=user_id, granted_tier=tier, granted_until=until))
+    def make(user_id, tier=None, used=None, until=None, extra=0):
+        db.merge(Account(user_id=user_id, granted_tier=tier, granted_until=until, extra_requests=extra,
+                         asking=False, asked_at=None))
         for days_ago, requests in (used or {}).items():
             db.add(AIUsage(user_id=user_id, day=utcnow().date() - timedelta(days=days_ago), requests=requests,
                            input_tokens=0, output_tokens=0, cache_read_tokens=0, cache_write_tokens=0))
@@ -49,9 +53,9 @@ def refused(user_id, **kwargs) -> str:
 
 
 @pytest.mark.parametrize("tier, earlier, left", [
-    (None, {}, 3),                 # Free: 3 in total...
-    (None, {30: 2}, 1),            # ...counting every earlier day
-    (None, {30: 50}, 0),           # someone whose pass ended has none left
+    (None, {}, 3),                 # Free: 3 a week...
+    (None, {MONDAY: 2}, 1),        # ...counting from Monday
+    (None, {MONDAY + 1: 50}, 3),   # last week doesn't matter
     ("plus", {1: 30}, 30),         # 30 a day, so yesterday doesn't matter
     ("plus", {0: 12}, 18),
     ("complimentary", {0: 5}, 55),
@@ -62,15 +66,16 @@ def test_each_tier_has_its_own_limit(person, db, tier, earlier, left):
 
 
 @pytest.mark.parametrize("tier, days_left, plan", [
-    (None, None, {"tier": "free", "until": None, "ai": {"limit": 3, "remaining": 1, "period": "total"}}),
+    (None, None, {"tier": "free", "until": None, "ai": {"limit": 3, "remaining": 1, "period": "week"}}),
     ("plus", 5, {"tier": "plus", "until": 4, "ai": {"limit": 30, "remaining": 28, "period": "day"}}),
-    ("plus", -1, {"tier": "free", "until": None, "ai": {"limit": 3, "remaining": 1, "period": "total"}}),
+    ("plus", -1, {"tier": "free", "until": None, "ai": {"limit": 3, "remaining": 1, "period": "week"}}),
     ("complimentary", None, {"tier": "complimentary", "until": None, "ai": {"limit": 60, "remaining": 58, "period": "day"}}),
 ])
 def test_everyone_can_see_their_plan(client, person, tier, days_left, plan):
     """`until` is the last full day, so a grant that ends at midnight in 5 days lasts through day 4."""
     today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     who = person("plan-viewer", tier, {0: 2}, until=today + timedelta(days=days_left) if days_left else None)
+    plan = plan | {"ai": plan["ai"] | {"extra": 0, "asking": False, "can_ask": True}}
     if plan["until"]:
         plan = plan | {"until": (today + timedelta(days=plan["until"])).date().isoformat()}
     assert client.get("/api/me/plan", headers=headers(who)).json() == plan
@@ -94,8 +99,9 @@ def test_free_gets_three_requests_and_then_no_more(client, person, monkeypatch):
     who = person("free-user")
     monkeypatch.setattr(ai.claude, "_turn", FakeClaude(*[_text("ok")] * 3))
     assert [_coach(client, headers(who), "hi").json()["remaining"] for _ in range(3)] == [2, 1, 0]
+    message = "You've used this week's 3 AI requests. They reset on Monday at midnight UTC."
     for res in (_coach(client, headers(who), "hi"), client.post("/api/words/1/mnemonic", headers=headers(who))):
-        assert (res.status_code, res.json()["detail"]) == (429, "You've used your 3 free AI requests.")
+        assert (res.status_code, res.json()["detail"]) == (429, message)
     # The rest of the app still works, and so does the saved chat.
     history = client.get("/api/coach/history", headers=headers(who)).json()
     assert len(history["messages"]) == 6 and history["remaining"] == 0
@@ -103,9 +109,75 @@ def test_free_gets_three_requests_and_then_no_more(client, person, monkeypatch):
 
 
 def test_a_tier_that_ended_falls_back_to_free(person, db):
-    who = person("lapsed", "plus", {3: 10}, until=utcnow() - timedelta(minutes=1))
+    who = person("lapsed", "plus", {0: 10}, until=utcnow() - timedelta(minutes=1))
     assert limits.remaining(db, who) == 0
-    assert "free AI requests" in refused(who)
+    assert "this week's 3" in refused(who)
+
+
+def test_the_week_starts_on_monday(person, db, monkeypatch):
+    who = person("weekly")
+    sunday = datetime(2026, 12, 20, 23, 59, tzinfo=timezone.utc)
+    monkeypatch.setattr(limits, "utcnow", lambda: sunday)
+    for _ in range(3):
+        spend(who)
+    assert limits.remaining(db, who) == 0
+    monkeypatch.setattr(limits, "utcnow", lambda: sunday + timedelta(minutes=1))
+    assert limits.remaining(db, who) == 3
+
+
+def test_extras_are_used_after_the_weeks_own_and_dont_expire(person, db, monkeypatch):
+    who = person("extra", extra=2)
+    now = utcnow()
+    assert limits.remaining(db, who) == 5
+    for left in (4, 3, 2, 1, 0):
+        spend(who)
+        assert limits.remaining(db, who) == left
+    assert "this week's 3" in refused(who)
+    who = person("extra-later", extra=2)
+    monkeypatch.setattr(limits, "utcnow", lambda: now + timedelta(days=7))
+    assert limits.remaining(db, who) == 5
+
+
+def test_an_extra_request_that_fails_is_given_back(person, db):
+    who = person("extra-unlucky", None, {0: 3}, extra=1)
+    with pytest.raises(ai.AIUnavailable):
+        with limits.metered(db, who):
+            raise ai.AIUnavailable("AI is busy, try again shortly")
+    assert (limits.remaining(db, who), used(who)) == (1, 3)
+
+
+def test_extras_still_work_when_the_shared_total_has_run_out(person, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_free_daily_total", 0)
+    who = person("extra-shared", extra=1)
+    spend(who)
+    assert "for everyone today" in refused(who)
+
+
+def ask(client, who):
+    return client.post("/api/me/ask-for-more", headers=headers(who))
+
+
+def test_asking_for_more(client, person, db, monkeypatch):
+    who = person("asker", None, {0: 2})
+    assert ask(client, who).status_code == 409  # one left
+    spend(who)
+    for _ in range(2):  # twice is the same as once
+        res = ask(client, who)
+        assert (res.status_code, res.json()["asking"], res.json()["can_ask"]) == (200, True, False)
+    give = lambda n: client.post(f"/api/admin/people/{who}/extra", headers=headers("dev-user"), json={"requests": n})
+    assert give(0).json()["asked_at"] is None  # declined
+    again = ask(client, who)
+    assert again.status_code == 409 and "Monday" in again.json()["detail"]
+    # A new week's own requests come first; once they're gone they may ask again.
+    later = utcnow() + timedelta(days=7)
+    monkeypatch.setattr(limits, "utcnow", lambda: later)
+    assert ask(client, who).status_code == 409
+    for _ in range(3):
+        spend(who)
+    assert ask(client, who).json()["asking"] is True
+    assert give(4).json()["extra_requests"] == 4
+    assert limits.allowance(db, who) == {"limit": 3, "period": "week", "remaining": 4, "extra": 4,
+                                         "asking": False, "can_ask": False}
 
 
 def test_zero_means_no_limit_only_for_complimentary(person, db, monkeypatch):
@@ -115,9 +187,9 @@ def test_zero_means_no_limit_only_for_complimentary(person, db, monkeypatch):
     assert limits.remaining(db, person("visitor", None, {0: 500})) == 0
 
 
-@pytest.mark.parametrize("tier, limit", [(None, 3), ("plus", 30)])
-def test_many_requests_at_once_cant_beat_the_limit(person, tier, limit):
-    who = person("greedy", tier)
+@pytest.mark.parametrize("tier, extra, limit", [(None, 0, 3), (None, 4, 7), ("plus", 0, 30)])
+def test_many_requests_at_once_cant_beat_the_limit(person, tier, extra, limit):
+    who = person("greedy", tier, extra=extra)
 
     def attempt(_):
         try:

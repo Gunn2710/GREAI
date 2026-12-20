@@ -5,7 +5,7 @@ an auth table.
 """
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +28,10 @@ class Account(Base):
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")  # or "suspended"
     granted_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     granted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # NULL = no end
+    # AI requests an admin gave them, used once their tier's run out (see services/limits.py).
+    extra_requests: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # last asked for more
+    asking: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # not answered yet
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=text("now()"))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

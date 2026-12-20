@@ -7,7 +7,7 @@
 - [x] Add phrases to each word: always the most common way the word is actually used (e.g. "widely lauded", "laud someone for something"), not made-up combos
 - [ ] More example sentences per word (3–4, different contexts)
 - [x] Home page (with different sections)
-- [ ] Clerk production instance
+- [ ] Clerk production instance: needs a domain; link everyone's new user id to their old account before switching
 - [x] Grow the word bank to 1000
 - [x] Reading Comprehension
 - [ ] Mock test mode
@@ -19,7 +19,10 @@
 - [x] Per user Chat history after refresh
 - [x] Simplify backend tests
 - [x] New/Old word leaning
-- [ ] Add RBAC/user tiers and change Clerk restrictions
+- [x] Add RBAC/user tiers and change Clerk restrictions
+- [ ] Delete my account, plus terms and privacy pages
+- [ ] Payments (Stripe): a 30-day Plus pass with optional auto-renew; check the right to sell the GregMat-based sets first
+- [ ] Email the admin when someone asks for more AI requests
 - [ ] Give Vercel previews their own database (they use the production one for now)
 - [x] Add Loading screen
 - [x] Pdf download for words

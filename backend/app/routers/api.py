@@ -12,7 +12,7 @@ from app.auth import current_account, current_user_id
 from app.config import get_settings
 from app.db import SessionLocal, get_db
 from app.models import Account, Word
-from app.services import accounts, coach, limits, placement, practice, sets, stats, study
+from app.services import accounts, coach, limits, people, placement, practice, sets, stats, study
 from app.services.ai import claude
 
 router = APIRouter(prefix="/api")
@@ -28,10 +28,11 @@ def config():
 
 
 @router.get("/me")
-def me(account: Account = Depends(current_account)):
+def me(account: Account = Depends(current_account), db: Session = Depends(get_db)):
     """Who the API thinks you are. 401 if not signed in, 403 if not approved or suspended."""
-    return {"user_id": account.user_id, "role": "admin" if accounts.is_admin(account) else "student",
-            "tier": accounts.tier(account)}
+    admin = accounts.is_admin(account)
+    out = {"user_id": account.user_id, "role": "admin" if admin else "student", "tier": accounts.tier(account)}
+    return out | {"waiting": people.waiting(db)} if admin else out  # people asking for more AI
 
 
 @router.get("/me/plan")
@@ -39,6 +40,12 @@ def my_plan(account: Account = Depends(current_account), db: Session = Depends(g
     """Your tier, when it ends, and the AI requests you have left."""
     return {"tier": accounts.tier(account), "until": accounts.tier_until(account),
             "ai": limits.allowance(db, account.user_id)}
+
+
+@router.post("/me/ask-for-more")
+def ask_for_more(user_id: str = Depends(current_user_id), db: Session = Depends(get_db)):
+    """Ask an admin for more AI requests, once you've run out. Once a week."""
+    return limits.ask_for_more(db, user_id)
 
 
 class ProfileIn(BaseModel):

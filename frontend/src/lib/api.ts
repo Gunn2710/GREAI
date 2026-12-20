@@ -161,6 +161,7 @@ export const api = {
   config: () => request<AppConfig>('/config'),
   me: () => request<Me>('/me'),
   plan: () => request<Plan>('/me/plan'),
+  askForMore: () => post<Allowance>('/me/ask-for-more'),
   profile: () => request<Profile>('/me/profile'),
   saveProfile: (p: Profile) => request<Profile>('/me/profile', { method: 'PUT', body: JSON.stringify(p) }),
 
@@ -216,6 +217,9 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ tier, until }),
     }),
+  /** Give someone extra AI requests; 0 declines what they asked for. */
+  giveExtra: (userId: string, requests: number) =>
+    post<Person>(`/admin/people/${encodeURIComponent(userId)}/extra`, { requests }),
   setStatus: (userId: string, status: Person['status']) =>
     request<Person>(`/admin/people/${encodeURIComponent(userId)}/status`, {
       method: 'PUT',
