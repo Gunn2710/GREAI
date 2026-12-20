@@ -62,6 +62,8 @@ export function setDevUser(id: string) {
 
 /** The server's answer for a suspended account (the sign-in gate in auth.tsx shows a screen for it). */
 export const SUSPENDED = 'account_suspended'
+/** ...and for someone new while nobody new is let in. */
+export const SIGNUPS_PAUSED = 'signups_paused'
 
 export class ApiError extends Error {
   status: number

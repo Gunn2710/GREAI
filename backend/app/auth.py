@@ -86,15 +86,17 @@ NOT_APPROVED = "account_not_approved"
 
 
 def _require_approved(email: object) -> None:
-    """Authorization: a valid Clerk session only proves who the user is. When
-    GRE_ALLOWED_EMAILS is set, that email must also be on the list.
+    """Authorization: a valid Clerk session only proves who the user is. While sign-up is
+    by invitation (GRE_SIGNUP) and GRE_ALLOWED_EMAILS is set, that email must also be on
+    the list. Otherwise the email doesn't matter: see sign_in in services/accounts.py.
 
     The email comes from the `primaryEmail` claim, which the Clerk session
     token is customized to include (Clerk dashboard -> Sessions). Clerk's own
     sign-up restrictions don't stop accounts that already exist; this does.
     """
-    allowed = {e.strip().lower() for e in get_settings().allowed_emails if e.strip()}
-    if not allowed:
+    settings = get_settings()
+    allowed = {e.strip().lower() for e in settings.allowed_emails if e.strip()}
+    if settings.signup != "invite" or not allowed:
         return
     if str(email or "").strip().lower() not in allowed:
         raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_APPROVED)

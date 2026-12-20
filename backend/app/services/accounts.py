@@ -15,6 +15,7 @@ from app.models import Account, utcnow
 from app.services.tiers import COMPLIMENTARY, FREE
 
 SUSPENDED = "account_suspended"
+SIGNUPS_PAUSED = "signups_paused"
 ADMIN_ONLY = "admin_only"
 
 DEV_ADMIN = "dev-user"  # the default user when there's no sign-in
@@ -63,6 +64,17 @@ def require_active(account: Account) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, SUSPENDED)
 
 
+def _first_tier(user_id: str) -> str | None:
+    """What a new account is given: nothing (Free) once anyone can sign up, otherwise
+    complimentary, because the owner let them in. Refused while sign-ups are paused."""
+    settings = get_settings()
+    if settings.auth_mode == "dev" or settings.signup == "invite":
+        return COMPLIMENTARY
+    if settings.signup == "paused" and not named_in_settings(user_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, SIGNUPS_PAUSED)
+    return None
+
+
 def sign_in(db: Session, user_id: str, email: str | None = None) -> Account:
     """The account behind a website request, created on the first one. Refused if suspended.
 
@@ -70,10 +82,8 @@ def sign_in(db: Session, user_id: str, email: str | None = None) -> Account:
     """
     account = db.get(Account, user_id)
     if account is None:
-        # Sign-up is by approval (see auth.py), so newcomers get the same access as everyone
-        # before them. The page's first requests arrive together, so another one may have
-        # just created the account.
-        db.execute(insert(Account).values(user_id=user_id, granted_tier=COMPLIMENTARY).on_conflict_do_nothing())
+        # The page's first requests arrive together, so another one may have just created it.
+        db.execute(insert(Account).values(user_id=user_id, granted_tier=_first_tier(user_id)).on_conflict_do_nothing())
         account = db.get_one(Account, user_id)
     require_active(account)
     now = utcnow()

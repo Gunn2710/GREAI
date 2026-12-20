@@ -5,13 +5,15 @@ import { AppLoading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AccountContext } from './account'
-import { api, ApiError, getDevUser, setDevUser, setTokenProvider, SUSPENDED } from './api'
+import { api, ApiError, getDevUser, setDevUser, setTokenProvider, SIGNUPS_PAUSED, SUSPENDED } from './api'
 import { clerkEnabled } from './clerk'
 import type { Me } from './types'
 
 /** Clerk is on when a publishable key is configured (VITE_CLERK_PUBLISHABLE_KEY in the root .env). */
 
-type Access = 'checking' | 'approved' | 'denied' | 'suspended'
+type Access = 'checking' | 'approved' | 'denied' | 'suspended' | 'paused'
+
+const REFUSED: Record<string, Access> = { [SUSPENDED]: 'suspended', [SIGNUPS_PAUSED]: 'paused' }
 
 /** Asks the server whether this user may use the app, and as what. */
 function useAccess(who: string | null | undefined): { state: Access; me: Me | null } {
@@ -27,7 +29,7 @@ function useAccess(who: string | null | undefined): { state: Access; me: Me | nu
         if (cancelled) return
         // Only a refusal blocks the app; other errors surface on the pages.
         const refused = e instanceof ApiError && e.status === 403
-        const state = !refused ? 'approved' : e.message === SUSPENDED ? 'suspended' : 'denied'
+        const state = refused ? (REFUSED[e.message] ?? 'denied') : 'approved'
         setAccess({ who, state, me: null })
       })
     return () => {
@@ -59,12 +61,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <AuthScreen>
         <p className="text-sm text-muted-foreground">Sign in to keep your progress across devices.</p>
-        <SignIn routing="hash" />
+        {/* One box for both: someone new gets an account, if Clerk's access mode lets them. */}
+        <SignIn routing="hash" withSignUp />
       </AuthScreen>
     )
   }
   if (state === 'denied') return <NotApproved />
   if (state === 'suspended') return <Suspended action={<SignOut />} />
+  if (state === 'paused') {
+    return (
+      <Refused title="Sign-ups are paused" action={<SignOut />}>
+        GRE Prep isn't taking new people right now. Please try again later. If you already use it, sign in with the
+        account you used before.
+      </Refused>
+    )
+  }
   return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>
 }
 

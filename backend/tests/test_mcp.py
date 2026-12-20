@@ -148,6 +148,17 @@ def test_agent_needs_an_account_from_the_website(agent, clerk, db):
     assert db.get(Account, "user_never_seen") is None
 
 
+def test_open_sign_up_lets_anyones_agent_read_their_own_data(agent, clerk, monkeypatch):
+    clerk["info"] = {"sub": "user_second", "email": "stranger@example.com", "email_verified": True}
+    bearer = agent_token(sub="user_second")
+    assert call(agent, "tools/list", bearer).status_code == 401  # by invitation: not on the list
+    for signup in ("open", "paused"):
+        monkeypatch.setattr(get_settings(), "signup", signup)
+        assert call(agent, "tools/list", bearer).status_code == 200
+    clerk["info"] = {"sub": "user_agent_only", "email": "x@example.com", "email_verified": True}
+    assert call(agent, "tools/list", agent_token(sub="user_agent_only")).status_code == 401  # no account
+
+
 def test_suspending_someone_stops_their_agent_at_once(agent, db):
     bearer = agent_token()
     assert call(agent, "tools/list", bearer).status_code == 200
