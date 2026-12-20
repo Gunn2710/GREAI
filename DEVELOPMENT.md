@@ -95,13 +95,27 @@ Notes:
 
 ### Who can use the app
 
-Access is limited in three layers. Clerk's sign-up restrictions only stop *new* accounts, so the backend checks are what actually lock the app:
+`GRE_SIGNUP` decides who gets in:
 
-1. **Clerk sign-up is invite-only** (`sign_up_mode: restricted`). Strangers can't create accounts; add people with Clerk invitations.
-2. **The backend approves specific emails.** `GRE_ALLOWED_EMAILS` in `.env` lists the accounts that may use the app. Clerk's session token carries the user's email (`primaryEmail` claim, set under Clerk → Sessions), and the backend returns 403 for anyone else, including accounts that already exist. The app then shows an "Access not approved" screen with a sign-out button. An empty list means any signed-in Clerk user.
-3. **Each person has an account** (`accounts` table, `app/services/accounts.py`), created the first time they sign in on the website. A suspended account gets a 403 on every route, and its agents are refused too.
+| `GRE_SIGNUP` | Who can use the app | New people start on |
+|---|---|---|
+| `invite` (default) | Only the emails in `GRE_ALLOWED_EMAILS` | Complimentary |
+| `open` | Anyone who signs up with Clerk | Free |
+| `paused` | Everyone who already has an account, and nobody new | |
 
-To give someone access, invite them in Clerk and add their email to `GRE_ALLOWED_EMAILS`, then restart the backend.
+- **Accounts.** Each person gets one (`accounts` table, `app/services/accounts.py`) the first time they sign in on the website. A suspended account gets a 403 on every route, and its agents are refused too.
+- **Emails.** The list is checked against the `primaryEmail` claim in Clerk's session token (set under Clerk → Sessions). With `invite`, anyone else gets a 403 and an "Access not approved" screen; an empty list means any signed-in Clerk user, which a Vercel deployment refuses. With `open` or `paused`, an email never grants anything, because anyone could sign up with it.
+- **Inviting one person.** Invite them in Clerk, add their email to `GRE_ALLOWED_EMAILS`, and restart the backend.
+
+**Opening sign-up.** In this order, so nobody is let in halfway:
+1. In Clerk, check that email addresses are verified at sign-up, and turn on bot protection and the blocks on disposable addresses and subaddresses.
+2. On the Admin page, check that everyone on Complimentary should be. People from before keep their tier.
+3. Set `GRE_SIGNUP=open` and redeploy.
+4. In Clerk, change the access mode from **Invite-only** to **Open**.
+
+To stop new sign-ups quickly, set Clerk back to **Invite-only**, and `GRE_SIGNUP=paused` so the backend refuses them too. Going back to `invite` locks out everyone who isn't on the list. Keep `GRE_ALLOWED_EMAILS` set even when sign-up is open: a release from before `GRE_SIGNUP` existed won't start on Vercel without it.
+
+A Clerk development instance has a limit of 100 users and weaker security, so move to a production instance (which needs your own domain) before sharing the app widely.
 
 **Roles.** Everyone is a `student`; an `admin` also gets the Admin page (`/admin`, `app/routers/admin.py`, `src/pages/Admin.tsx`).
 - **What admins can do.** Find people by email or user id, give them a tier (with a last day if it should end), and suspend or restore them. They see how many AI requests someone made, never their chats, notes, sentences or answers. They can't suspend themselves or anyone in `GRE_ADMIN_USER_IDS`.
@@ -110,7 +124,7 @@ To give someone access, invite them in Clerk and add their email to `GRE_ALLOWED
 - **In code.** The interface hides what someone can't use (`useAccount` in `src/lib/account.ts`), but the server is what refuses. Routes depend on `current_user_id`, which also checks the account. Admin routes use `require_admin`, on the whole router. `test_every_route_needs_sign_in_and_admin_routes_need_an_admin` fails for a route that's left open.
 - **Dev mode.** `dev-user` is an admin; every other dev user is a student. Switch between them in Settings.
 
-**Tiers.** An account is on `free`, `plus` or `complimentary`, worked out on each request from what an admin gave it (`granted_tier`, `granted_until`), so it ends on its own. Tiers only change how much AI someone gets (see [AI features](#ai-features-claude)). Everyone who signs in gets `complimentary` for now. `GET /api/me` returns the role and tier.
+**Tiers.** An account is on `free`, `plus` or `complimentary`, worked out on each request from what an admin gave it (`granted_tier`, `granted_until`), so it ends on its own. Tiers only change how much AI someone gets (see [AI features](#ai-features-claude)). New people get `complimentary` by invitation and `free` with open sign-up. `GET /api/me` returns the role and tier.
 
 ## Deploy on Vercel
 
@@ -119,7 +133,7 @@ To give someone access, invite them in Clerk and add their email to `GRE_ALLOWED
 - **Backend:** `GRE_DATABASE_URL` (the Supabase **Transaction pooler** string, `…pooler.supabase.com:6543`; the direct connection is IPv6-only and Vercel can't reach it), `GRE_AUTH_MODE=clerk`, `GRE_CLERK_JWKS_URL`, `GRE_CLERK_ISSUER`, `GRE_ALLOWED_EMAILS`, `GRE_ADMIN_USER_IDS`, `ANTHROPIC_API_KEY`. Add `GRE_CLERK_AUTHORIZED_PARTIES` only for a custom domain; the deployment's own Vercel URLs are accepted automatically.
 - **Frontend:** `VITE_CLERK_PUBLISHABLE_KEY`. It is read at build time, so redeploy after changing it.
 
-On Vercel the backend refuses to start unless Clerk sign-in and the approved-email list are configured, so a missing setting takes the app down instead of opening it up.
+On Vercel the backend refuses to start unless Clerk sign-in is configured, with either the approved-email list or `GRE_SIGNUP=open` (or `paused`). A missing setting takes the app down instead of opening it up.
 
 **Speed.** Keep the backend's function region next to the database (Settings → Functions; `iad1` for a Supabase project in `us-east-1`), and keep Fluid compute on, so warm instances are reused. Each instance keeps a small pool of database connections (`app/db.py`), since opening one costs a ~100 ms handshake. A cold start runs the migrations check and the word and question bank sync, which take a few queries when nothing changed.
 
@@ -334,7 +348,7 @@ All of them use `claude-opus-5-5` by default (`GRE_CLAUDE_MODEL`), with server-s
 
 **Who gets in.** Agents sign in through Clerk and get an OAuth access token (`verify_agent_token` in `app/auth.py`).
 - **Checks.** The token must be signed by Clerk, unexpired, and issued for this exact address.
-- **Approved accounts.** Clerk is asked for the account's email, and `GRE_ALLOWED_EMAILS` applies as it does on the website. They must have signed in to the app at least once; a suspended account's agents are refused right away.
+- **Approved accounts.** Clerk is asked for the account's email, and the same rules about who may use the app apply as on the website. They must have signed in to the app at least once; a suspended account's agents are refused right away.
 - **Revoking.** The answer is reused for five minutes, so revoking an agent in Clerk cuts it off within that time.
 - **Separate tokens.** An agent's token doesn't work on the rest of the API, and a website session doesn't work here.
 

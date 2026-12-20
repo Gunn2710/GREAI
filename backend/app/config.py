@@ -24,7 +24,12 @@ class Settings(BaseSettings):
     # Origins allowed to use session tokens (the token's `azp` claim), e.g.
     # ["http://localhost:5173", "https://your-app.com"]. Empty = don't check.
     clerk_authorized_parties: list[str] = []
-    # Approved accounts (Clerk mode). Empty = any signed-in Clerk user.
+    # Who may use the app (Clerk mode):
+    # "invite": only the emails in GRE_ALLOWED_EMAILS.
+    # "open":   anyone who signs up with Clerk. New people start on Free.
+    # "paused": everyone who already has an account, and nobody new.
+    signup: Literal["invite", "open", "paused"] = "invite"
+    # Approved accounts, for "invite". Empty = any signed-in Clerk user.
     # e.g. GRE_ALLOWED_EMAILS=["you@example.com"]
     allowed_emails: list[str] = []
     # Clerk user ids that are always active admins, whatever the database says,
@@ -75,8 +80,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _locked_down_on_vercel(self) -> "Settings":
-        """A deployment is on the open internet: refuse to start unless only
-        signed-in, approved Clerk users can get in."""
+        """A deployment is on the open internet: refuse to start unless people have to
+        sign in with Clerk, and it's been decided who may (a list, or GRE_SIGNUP)."""
         if not os.environ.get("VERCEL"):
             return self
         problems = []
@@ -84,8 +89,8 @@ class Settings(BaseSettings):
             problems.append("GRE_AUTH_MODE must be clerk")
         if not self.clerk_jwks_url or not self.clerk_issuer:
             problems.append("GRE_CLERK_JWKS_URL and GRE_CLERK_ISSUER must be set")
-        if not [e for e in self.allowed_emails if e.strip()]:
-            problems.append("GRE_ALLOWED_EMAILS must list the approved accounts")
+        if self.signup == "invite" and not [e for e in self.allowed_emails if e.strip()]:
+            problems.append("GRE_ALLOWED_EMAILS must list the approved accounts (or set GRE_SIGNUP=open)")
         if problems:
             raise ValueError("Unsafe settings for a Vercel deployment: " + "; ".join(problems))
         # Clerk tokens name the site they were issued for; accept this

@@ -147,6 +147,43 @@ def test_list_is_ignored_in_dev_mode(client, monkeypatch):
     assert client.get("/api/me", headers={"X-Dev-User": "dev"}).status_code == 200
 
 
+# --- Open sign-up (GRE_SIGNUP) ---------------------------------------------------
+
+def test_open_sign_up_lets_anyone_in_on_free(client, approved_only, monkeypatch):
+    monkeypatch.setattr(get_settings(), "signup", "open")
+    stranger = me(client, token(sub="user_stranger", primaryEmail="stranger@example.com"))
+    assert (stranger.status_code, stranger.json()["tier"], stranger.json()["role"]) == (200, "free", "student")
+    assert me(client, token(sub="user_no_email")).json()["tier"] == "free"
+    assert me(client, token(key=OTHER_KEY)).status_code == 401  # a valid sign-in is still needed
+
+
+def test_an_approved_email_earns_nothing_once_sign_up_is_open(client, approved_only, monkeypatch):
+    """Someone could sign up with it, so it mustn't bring the approved person's access."""
+    owner = token(sub="user_real_owner", primaryEmail="owner@example.com")
+    assert me(client, owner).json()["tier"] == "complimentary"
+    monkeypatch.setattr(get_settings(), "signup", "open")
+    assert me(client, token(sub="user_copycat", primaryEmail="owner@example.com")).json()["tier"] == "free"
+    assert me(client, owner).json()["tier"] == "complimentary"  # people from before keep what they had
+
+
+def test_pausing_stops_new_people_only(client, approved_only, monkeypatch):
+    monkeypatch.setattr(get_settings(), "signup", "open")
+    joined = token(sub="user_joined_while_open", primaryEmail="joined@example.com")
+    assert me(client, joined).status_code == 200
+    monkeypatch.setattr(get_settings(), "signup", "paused")
+    assert me(client, joined).status_code == 200
+    for email in ("late@example.com", "owner@example.com"):  # not even an approved email
+        late = me(client, token(sub="user_late", primaryEmail=email))
+        assert (late.status_code, late.json()["detail"]) == (403, "signups_paused")
+    monkeypatch.setattr(get_settings(), "admin_user_ids", ["user_owner_new_id"])
+    assert me(client, token(sub="user_owner_new_id")).json()["role"] == "admin"  # never locked out
+
+
+def test_invite_is_the_default_and_uses_the_list(client, approved_only):
+    assert Settings(_env_file=None).signup == "invite"
+    assert me(client, token(sub="user_uninvited", primaryEmail="stranger@example.com")).status_code == 403
+
+
 SAFE = dict(
     auth_mode="clerk",
     clerk_jwks_url=JWKS_URL, clerk_issuer=ISSUER, allowed_emails=["me@example.test"],
@@ -162,11 +199,18 @@ def test_default_auth_mode_is_clerk(monkeypatch):
     {"auth_mode": "dev"},          # anyone could claim any user
     {"allowed_emails": []},        # any Clerk account could use the app (and Claude)
     {"clerk_issuer": None},        # tokens can't be verified
+    {"signup": "open", "auth_mode": "dev"},  # open sign-up still means signing in
 ])
 def test_vercel_refuses_unsafe_settings(monkeypatch, unsafe):
     monkeypatch.setenv("VERCEL", "1")
     with pytest.raises(ValueError, match="Unsafe settings for a Vercel deployment"):
         Settings(_env_file=None, **{**SAFE, **unsafe})
+
+
+@pytest.mark.parametrize("signup", ["open", "paused"])
+def test_vercel_accepts_open_sign_up_without_a_list(monkeypatch, signup):
+    monkeypatch.setenv("VERCEL", "1")
+    assert Settings(_env_file=None, **{**SAFE, "allowed_emails": [], "signup": signup}).signup == signup
 
 
 def test_vercel_accepts_its_own_urls_as_authorized_parties(monkeypatch):
