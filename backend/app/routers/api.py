@@ -8,11 +8,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import current_user_id
+from app.auth import current_account, current_user_id
 from app.config import get_settings
 from app.db import SessionLocal, get_db
-from app.models import Word
-from app.services import coach, limits, placement, practice, sets, stats, study
+from app.models import Account, Word
+from app.services import accounts, coach, limits, placement, practice, sets, stats, study
 from app.services.ai import claude
 
 router = APIRouter(prefix="/api")
@@ -28,9 +28,10 @@ def config():
 
 
 @router.get("/me")
-def me(user_id: str = Depends(current_user_id)):
-    """Who the API thinks you are. 401 if not signed in, 403 if not approved."""
-    return {"user_id": user_id}
+def me(account: Account = Depends(current_account)):
+    """Who the API thinks you are. 401 if not signed in, 403 if not approved or suspended."""
+    return {"user_id": account.user_id, "role": "admin" if accounts.is_admin(account) else "student",
+            "tier": accounts.tier(account)}
 
 
 class ProfileIn(BaseModel):

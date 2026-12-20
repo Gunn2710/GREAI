@@ -9,7 +9,9 @@ from starlette.testclient import TestClient
 
 from app import auth, mcp_server
 from app.config import Settings, get_settings
-from app.db import Base
+from app.db import Base, SessionLocal
+from app.models import Account
+from app.services import accounts
 from tests.test_auth import CLERK_KEY, ISSUER, OTHER_KEY, SAFE, clerk_mode, me, token  # noqa: F401
 
 URL = "https://gre.example.test/api/mcp"
@@ -30,6 +32,9 @@ def clerk(clerk_mode, monkeypatch):  # noqa: F811
     settings = get_settings()
     monkeypatch.setattr(settings, "mcp_url", URL)
     monkeypatch.setattr(settings, "allowed_emails", ["owner@example.com"])
+    with SessionLocal() as db:  # they've used the website before
+        accounts.sign_in(db, "user_owner")
+        accounts.sign_in(db, "user_second")
     state = {"info": {"sub": "user_owner", "email": "owner@example.com", "email_verified": True}, "calls": 0}
 
     def userinfo(_token):
@@ -135,6 +140,26 @@ def test_each_agent_sees_its_own_student(client, agent, clerk):
     assert '"target_verbal": 165' in use(agent, "progress")
     clerk["info"] = {"sub": "user_second", "email": "owner@example.com", "email_verified": True}
     assert '"target_verbal": null' in use(agent, "progress", agent_token(sub="user_second"))
+
+
+def test_agent_needs_an_account_from_the_website(agent, clerk, db):
+    clerk["info"] = {"sub": "user_never_seen", "email": "owner@example.com", "email_verified": True}
+    assert call(agent, "tools/list", agent_token(sub="user_never_seen")).status_code == 401
+    assert db.get(Account, "user_never_seen") is None
+
+
+def test_suspending_someone_stops_their_agent_at_once(agent, db):
+    bearer = agent_token()
+    assert call(agent, "tools/list", bearer).status_code == 200
+    account = db.get(Account, "user_owner")
+    try:
+        account.status = "suspended"
+        db.commit()
+        assert call(agent, "tools/list", bearer).status_code == 401
+    finally:
+        account.status = "active"
+        db.commit()
+    assert call(agent, "tools/list", bearer).status_code == 200
 
 
 def test_tools_read_without_changing_anything(agent, db):

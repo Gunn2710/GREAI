@@ -58,7 +58,7 @@ def profile(client, bearer: str | None, dev_user: str | None = None):
 
 def test_valid_token_identifies_the_user(client, clerk_mode):
     assert profile(client, token(sub="user_alice")).status_code == 200
-    assert auth._verify_clerk_token(token(sub="user_alice")) == "user_alice"
+    assert auth._verify_clerk_token(token(sub="user_alice"))["sub"] == "user_alice"
 
 
 @pytest.mark.parametrize("bad", [
@@ -116,7 +116,7 @@ def me(client, bearer):
 
 def test_approved_email_gets_in(client, approved_only):
     res = me(client, token(sub="user_owner", primaryEmail="owner@example.com"))  # case-insensitive
-    assert res.status_code == 200 and res.json() == {"user_id": "user_owner"}
+    assert res.status_code == 200 and res.json()["user_id"] == "user_owner"
 
 
 @pytest.mark.parametrize("claims", [

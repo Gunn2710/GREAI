@@ -20,6 +20,7 @@
 - [x] Simplify backend tests
 - [x] New/Old word leaning
 - [ ] Add RBAC/user tiers and change Clerk restrictions
+- [ ] Give Vercel previews their own database (they use the production one for now)
 - [x] Add Loading screen
 - [x] Pdf download for words
 - [x] Streaks overview like github

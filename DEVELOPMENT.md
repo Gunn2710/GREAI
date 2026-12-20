@@ -64,6 +64,7 @@ Notes:
 - **Row-level security.** Every table has RLS enabled with no policies. That blocks Supabase's auto-generated Data API (anyone with the anon key) from reading app data. The backend connects as the table owner, so RLS doesn't apply to it. All data access goes through FastAPI; the frontend never talks to Supabase directly. New tables must enable RLS in their migration (see `0007_word_sentences.py`); `test_row_level_security` checks every table.
 - **Changing models.** After editing `app/models.py`, run `alembic revision --autogenerate -m "..."` from `backend/`. The test `test_migrations_match_models` fails if you forget.
 - **Rolling back.** If the database has a migration the code doesn't know, the backend logs a warning and starts without migrating, so an earlier release can run again (Vercel's rollback). Each migration therefore has to work with the previous release's code too: give a new required column a server default, and don't drop or rename anything the previous release still uses. Don't run a downgrade on the live database; it deletes data.
+- **Never edit a migration once it's pushed.** Vercel previews use the production database for now, so pushing `dev` or any other branch with a preview applies its migrations there, before the release. A database doesn't run the same migration twice, so an edit would never reach it. Add a new migration instead. The same goes for running the backend locally against Supabase.
 
 ### Clerk
 
@@ -93,18 +94,26 @@ Notes:
 
 ### Who can use the app
 
-Access is limited in two layers. Clerk's sign-up restrictions only stop *new* accounts, so the backend check is what actually locks the app:
+Access is limited in three layers. Clerk's sign-up restrictions only stop *new* accounts, so the backend checks are what actually lock the app:
 
 1. **Clerk sign-up is invite-only** (`sign_up_mode: restricted`). Strangers can't create accounts; add people with Clerk invitations.
 2. **The backend approves specific emails.** `GRE_ALLOWED_EMAILS` in `.env` lists the accounts that may use the app. Clerk's session token carries the user's email (`primaryEmail` claim, set under Clerk → Sessions), and the backend returns 403 for anyone else, including accounts that already exist. The app then shows an "Access not approved" screen with a sign-out button. An empty list means any signed-in Clerk user.
+3. **Each person has an account** (`accounts` table, `app/services/accounts.py`), created the first time they sign in on the website. A suspended account gets a 403 on every route, and its agents are refused too.
 
 To give someone access, invite them in Clerk and add their email to `GRE_ALLOWED_EMAILS`, then restart the backend.
+
+**Roles.** Everyone is a `student`; an `admin` can also use admin routes. There's no admin page yet.
+- **First admin.** Put your Clerk user id (Clerk dashboard → Users) in `GRE_ADMIN_USER_IDS`. Those accounts are always active admins, whatever the database says, so you can't be locked out. It takes ids, not emails, so nobody can become an admin by signing up with someone's address. Without it the app still runs, but nobody is an admin unless the database says so.
+- **In code.** Routes depend on `current_user_id`, which also checks the account. Admin routes use `require_admin`, on the whole router. `test_every_route_needs_sign_in_and_admin_routes_need_an_admin` fails for a route that's left open.
+- **Dev mode.** `dev-user` is an admin; every other dev user is a student.
+
+**Tiers.** An account has a tier, `complimentary` or `free`, worked out on each request from what it was granted (`granted_tier`, `granted_until`). Everyone is complimentary for now, and tiers don't change anything yet. `GET /api/me` returns the role and tier.
 
 ## Deploy on Vercel
 
 `vercel.json` deploys both halves as one Vercel project: `/api/*` goes to the FastAPI backend and everything else to the Vite frontend. Set these in the Vercel project's environment variables:
 
-- **Backend:** `GRE_DATABASE_URL` (the Supabase **Transaction pooler** string, `…pooler.supabase.com:6543`; the direct connection is IPv6-only and Vercel can't reach it), `GRE_AUTH_MODE=clerk`, `GRE_CLERK_JWKS_URL`, `GRE_CLERK_ISSUER`, `GRE_ALLOWED_EMAILS`, `ANTHROPIC_API_KEY`. Add `GRE_CLERK_AUTHORIZED_PARTIES` only for a custom domain; the deployment's own Vercel URLs are accepted automatically.
+- **Backend:** `GRE_DATABASE_URL` (the Supabase **Transaction pooler** string, `…pooler.supabase.com:6543`; the direct connection is IPv6-only and Vercel can't reach it), `GRE_AUTH_MODE=clerk`, `GRE_CLERK_JWKS_URL`, `GRE_CLERK_ISSUER`, `GRE_ALLOWED_EMAILS`, `GRE_ADMIN_USER_IDS`, `ANTHROPIC_API_KEY`. Add `GRE_CLERK_AUTHORIZED_PARTIES` only for a custom domain; the deployment's own Vercel URLs are accepted automatically.
 - **Frontend:** `VITE_CLERK_PUBLISHABLE_KEY`. It is read at build time, so redeploy after changing it.
 
 On Vercel the backend refuses to start unless Clerk sign-in and the approved-email list are configured, so a missing setting takes the app down instead of opening it up.
@@ -310,7 +319,7 @@ All of them use `claude-opus-5-5` by default (`GRE_CLAUDE_MODEL`), with server-s
 
 **Who gets in.** Agents sign in through Clerk and get an OAuth access token (`verify_agent_token` in `app/auth.py`).
 - **Checks.** The token must be signed by Clerk, unexpired, and issued for this exact address.
-- **Approved accounts.** Clerk is asked for the account's email, and `GRE_ALLOWED_EMAILS` applies as it does on the website.
+- **Approved accounts.** Clerk is asked for the account's email, and `GRE_ALLOWED_EMAILS` applies as it does on the website. They must have signed in to the app at least once; a suspended account's agents are refused right away.
 - **Revoking.** The answer is reused for five minutes, so revoking an agent in Clerk cuts it off within that time.
 - **Separate tokens.** An agent's token doesn't work on the rest of the API, and a website session doesn't work here.
 
