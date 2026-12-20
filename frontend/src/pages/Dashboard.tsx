@@ -79,7 +79,10 @@ export default function Dashboard() {
                     {set.learned} learned · {set.started} of {set.size} started
                     {stats.sets.done > 0 && ` · ${stats.sets.done} ${stats.sets.done === 1 ? 'set' : 'sets'} done`}
                     {' · '}
-                    <Link to={`/words?set=${set.number}`} className="text-foreground hover:underline">
+                    <Link
+                      to={`/words?set=${set.number}`}
+                      className="inline-flex min-h-10 items-center text-foreground hover:underline sm:min-h-0"
+                    >
                       All sets
                     </Link>
                   </span>
@@ -100,7 +103,7 @@ export default function Dashboard() {
                 A 4-minute placement check estimates your level and fast-tracks words you already know.
               </p>
             </div>
-            <Button variant="outline" asChild>
+            <Button variant="outline" className="h-10 sm:h-9" asChild>
               <Link to="/placement">Take placement check</Link>
             </Button>
           </CardContent>
@@ -108,7 +111,7 @@ export default function Dashboard() {
       )}
 
       {/* Check-ins take the width their grid needs; the numbers fill the rest. */}
-      <div className="grid gap-4 md:grid-cols-[auto_1fr]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[auto_1fr]">
         <Card>
           <CardHeader>
             <CardTitle>Check-ins</CardTitle>
@@ -134,7 +137,7 @@ export default function Dashboard() {
         </section>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Comfort</CardTitle>
@@ -176,7 +179,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className={cn(stats.weakest.length === 0 && 'md:col-span-2')}>
           <CardHeader>
             <CardTitle>Upcoming reviews</CardTitle>
@@ -215,8 +218,8 @@ export default function Dashboard() {
             <CardContent>
               <ul className="divide-y">
                 {stats.weakest.map(({ word, card }) => (
-                  <li key={word.id} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
-                    <Link to={`/words/${word.id}`} className="w-28 shrink-0 truncate font-medium hover:underline">
+                  <li key={word.id} className="flex items-center gap-3">
+                    <Link to={`/words/${word.id}`} className="w-28 shrink-0 truncate py-2 font-medium hover:underline">
                       {word.lemma}
                     </Link>
                     <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{word.definition}</span>
@@ -281,7 +284,7 @@ function DashboardSkeleton() {
           </div>
         </CardContent>
       </Card>
-      <div className="grid gap-4 md:grid-cols-[auto_1fr]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[auto_1fr]">
         <Card>
           <CardContent className="flex flex-col gap-3">
             <Skeleton className="h-5 w-24" />
@@ -297,7 +300,7 @@ function DashboardSkeleton() {
           ))}
         </section>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {[5, 4].map((n) => (
           <Card key={n}>
             <CardContent className="flex flex-col gap-3">
