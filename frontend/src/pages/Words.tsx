@@ -1,5 +1,5 @@
 import { Download, Loader2, Search, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ComfortMeter, FrequencyBadge, TierBadge } from '../components/Comfort'
 import { DEPTH_LABEL, formatDue, FREQUENCY_LABEL } from '../lib/comfort'
 import { SetTile } from '../components/Sets'
+import { ErrorAlert } from '../components/Status'
 import { api } from '../lib/api'
 import { downloadWordList } from '../lib/wordPdf'
 import type { SetsResponse, WordListEntry, WordSet } from '../lib/types'
@@ -18,6 +19,7 @@ export default function Words() {
   const selected = Number(params.get('set')) || null
   const [search, setSearch] = useState('')
   const [words, setWords] = useState<WordListEntry[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [sets, setSets] = useState<SetsResponse | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
@@ -27,9 +29,15 @@ export default function Words() {
   }, [])
 
   // The whole list (about a thousand words) loads once; searching filters it here.
-  useEffect(() => {
-    api.words().then(setWords).catch(() => setWords([]))
+  const loadWords = useCallback(() => {
+    setLoadFailed(false)
+    api
+      .words()
+      .then(setWords)
+      .catch(() => setLoadFailed(true))
   }, [])
+
+  useEffect(loadWords, [loadWords])
 
   const query = search.trim().toLowerCase()
   const matching = query ? (words ?? []).filter((w) => w.lemma.toLowerCase().includes(query)) : (words ?? [])
@@ -71,7 +79,9 @@ export default function Words() {
               ? `${setLabel(selectedSet)} · ${selectedSet.size} words`
               : words
                 ? `${matching.length} ${query ? 'matching words' : 'words'}`
-                : 'Loading…'}
+                : loadFailed
+                  ? 'Not loaded'
+                  : 'Loading…'}
           </CardDescription>
           <CardAction>
             <div className="relative">
@@ -100,7 +110,14 @@ export default function Words() {
               {downloadError && <span className="text-sm text-destructive">{downloadError}</span>}
             </div>
           )}
-          {!words ? (
+          {loadFailed ? (
+            <div className="flex flex-col items-start gap-3">
+              <ErrorAlert>Couldn't load your words. Check your connection and try again.</ErrorAlert>
+              <Button variant="outline" onClick={loadWords}>
+                Try again
+              </Button>
+            </div>
+          ) : !words ? (
             <div className="flex flex-col gap-2">
               {[0, 1, 2, 3, 4].map((i) => (
                 <Skeleton key={i} className="h-8" />
