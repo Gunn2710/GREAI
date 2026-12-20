@@ -112,7 +112,7 @@ export default function Settings() {
                     Saved
                   </span>
                 )}
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" className="h-10 sm:h-9" disabled={saving}>
                   {saving ? 'Saving…' : 'Save'}
                 </Button>
               </div>
@@ -120,7 +120,7 @@ export default function Settings() {
           ) : loadError ? (
             <div className="flex flex-col items-start gap-3">
               <ErrorAlert>Couldn't load your study plan: {loadError}</ErrorAlert>
-              <Button variant="outline" onClick={load}>
+              <Button variant="outline" className="h-10 sm:h-9" onClick={load}>
                 Try again
               </Button>
             </div>
@@ -158,7 +158,7 @@ export default function Settings() {
             <h2 className="font-semibold">Placement check</h2>
             <p className="text-sm text-muted-foreground">Retake it any time to re-estimate your vocabulary level.</p>
           </div>
-          <Button variant="outline" asChild>
+          <Button variant="outline" className="h-10 sm:h-9" asChild>
             <Link to="/placement">Take placement check</Link>
           </Button>
         </CardContent>
@@ -179,7 +179,7 @@ export default function Settings() {
                 <Input id="dev-user" value={devUser} onChange={(e) => setDevUserState(e.target.value)} />
               </Field>
               <div className="flex justify-end">
-                <Button type="submit" variant="outline">
+                <Button type="submit" variant="outline" className="h-10 sm:h-9">
                   Switch user
                 </Button>
               </div>
