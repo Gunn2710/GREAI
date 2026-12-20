@@ -81,6 +81,33 @@ def test_older_code_starts_on_a_newer_database(caplog):
     assert "from_the_future" in caplog.text
 
 
+def test_existing_people_get_complimentary_accounts():
+    """Adding accounts (0011) keeps everyone's data and access, including people
+    who have answers but never opened a page that makes a profile."""
+    from alembic import command
+
+    db = legacy_database("accounts")
+    init_db(db)
+    cfg = alembic_config(db.url.render_as_string(hide_password=False))
+    command.downgrade(cfg, "0010")
+    with db.begin() as conn:
+        conn.execute(text("INSERT INTO profiles (user_id, daily_new_words, created_at) "
+                          "VALUES ('has-profile', 7, '2026-11-05T00:00:00Z')"))
+        conn.execute(text("INSERT INTO user_params (user_id, speed_baselines) "
+                          "VALUES ('has-profile', '{}'), ('no-profile', '{}')"))
+    with db.connect() as conn:
+        before = {t: conn.execute(text(f"SELECT count(*) FROM {t}")).scalar()
+                  for t in inspect(db).get_table_names() if t != "alembic_version"}
+    command.upgrade(cfg, "0011")
+    with db.connect() as conn:
+        assert before == {t: conn.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in before}
+        rows = conn.execute(text("SELECT user_id, role, status, granted_tier, granted_until, email "
+                                 "FROM accounts ORDER BY user_id")).all()
+        assert [tuple(r) for r in rows] == [
+            (u, "student", "active", "complimentary", None, None) for u in ("has-profile", "no-profile")]
+        assert conn.execute(text("SELECT a.created_at = p.created_at FROM accounts a JOIN profiles p USING (user_id)")).scalar()
+
+
 def test_row_level_security(client):
     with engine.connect() as conn:
         rows = dict(conn.execute(text(

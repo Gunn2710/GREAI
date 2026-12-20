@@ -1,11 +1,12 @@
 """Ordinary settings (GRE_*). Secrets (database URL, API keys) are in
 app/secrets_config.py; both read the same root .env."""
+import json
 import os
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.secrets_config import ROOT_ENV_FILE, env_file
 
@@ -26,6 +27,10 @@ class Settings(BaseSettings):
     # Approved accounts (Clerk mode). Empty = any signed-in Clerk user.
     # e.g. GRE_ALLOWED_EMAILS=["you@example.com"]
     allowed_emails: list[str] = []
+    # Clerk user ids that are always active admins, whatever the database says,
+    # e.g. GRE_ADMIN_USER_IDS=["user_2abc"]. Ids, not emails: an email can be
+    # claimed by whoever signs up with it.
+    admin_user_ids: Annotated[list[str], NoDecode] = []
 
     # Claude. The API key is a secret: see app/secrets_config.py.
     ai_enabled: bool = True
@@ -43,6 +48,18 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     default_daily_new_words: int = 10
     seed_on_startup: bool = True
+
+    @field_validator("admin_user_ids", mode="before")
+    @classmethod
+    def _admin_ids(cls, value: object) -> object:
+        """A JSON list, or ids separated by commas. A typo here must not stop the app for everyone."""
+        if not isinstance(value, str):
+            return value
+        try:
+            ids = json.loads(value)
+        except ValueError:
+            ids = value.split(",")
+        return [str(i).strip(" []\"'") for i in (ids if isinstance(ids, list) else [ids]) if str(i).strip(" []\"'")]
 
     @field_validator("mcp_url")
     @classmethod

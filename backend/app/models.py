@@ -16,6 +16,22 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Account(Base):
+    """One person's access to the app: their role and status, and any tier the owner gave them
+    (see services/accounts.py). Separate from Profile, which is their study plan."""
+
+    __tablename__ = "accounts"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str | None] = mapped_column(Text, nullable=True)  # for display; never grants access
+    role: Mapped[str] = mapped_column(String(16), default="student", server_default="student")  # or "admin"
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")  # or "suspended"
+    granted_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    granted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # NULL = no end
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=text("now()"))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Profile(Base):
     __tablename__ = "profiles"
 

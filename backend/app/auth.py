@@ -17,9 +17,13 @@ import urllib.request
 from functools import lru_cache
 
 import jwt
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.db import SessionLocal, get_db
+from app.models import Account
+from app.services import accounts
 
 CLOCK_SKEW_SECONDS = 5  # Clerk session tokens live 60 s; tolerate small clock drift
 
@@ -64,7 +68,7 @@ def _claims(token: str, *, agent: bool) -> dict:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid session token") from exc
 
 
-def _verify_clerk_token(token: str) -> str:
+def _verify_clerk_token(token: str) -> dict:
     settings = get_settings()
     claims = _claims(token, agent=False)
 
@@ -75,7 +79,7 @@ def _verify_clerk_token(token: str) -> str:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session token is for a different site")
 
     _require_approved(claims.get("primaryEmail"))
-    return claims["sub"]
+    return claims
 
 
 NOT_APPROVED = "account_not_approved"
@@ -123,7 +127,8 @@ def verify_agent_token(token: str) -> dict:
 
     Access tokens last a day and don't carry the email, so Clerk is asked for it
     (at most every few minutes per token). That applies the approved list, and
-    cuts an agent off soon after its access is revoked in Clerk.
+    cuts an agent off soon after its access is revoked in Clerk. The account is
+    checked every time, so suspending someone also stops their agents at once.
     """
     claims = _claims(token, agent=True)
     key, now = hashlib.sha256(token.encode()).hexdigest(), time.monotonic()
@@ -136,17 +141,33 @@ def verify_agent_token(token: str) -> dict:
     if info.get("sub") != claims["sub"]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid access token")
     _require_approved(info.get("email") if info.get("email_verified") is not False else None)
+    with SessionLocal() as db:
+        accounts.require_known(db, claims["sub"])
     return claims
 
 
-def current_user_id(
+def current_account(
     authorization: str | None = Header(default=None),
     x_dev_user: str | None = Header(default=None),
-) -> str:
+    db: Session = Depends(get_db),
+) -> Account:
+    """The signed-in person's account. Refused if it's suspended."""
     settings = get_settings()
     if settings.auth_mode == "dev":
-        return (x_dev_user or "dev-user")[:64]
+        return accounts.sign_in(db, (x_dev_user or accounts.DEV_ADMIN)[:64])
 
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
-    return _verify_clerk_token(authorization.split(" ", 1)[1])
+    claims = _verify_clerk_token(authorization.split(" ", 1)[1])
+    return accounts.sign_in(db, claims["sub"], claims.get("primaryEmail"))
+
+
+def current_user_id(account: Account = Depends(current_account)) -> str:
+    return account.user_id
+
+
+def require_admin(account: Account = Depends(current_account)) -> Account:
+    """For admin routes: put it on the whole router (tests check every /api/admin route has it)."""
+    if not accounts.is_admin(account):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, accounts.ADMIN_ONLY)
+    return account
