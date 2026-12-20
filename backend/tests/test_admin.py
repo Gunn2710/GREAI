@@ -41,6 +41,7 @@ def test_students_are_refused(client, someone):
     assert client.get("/api/admin/people", headers=student).status_code == 403
     assert put(client, target, "tier", {"tier": "plus"}, by=student).status_code == 403
     assert put(client, target, "status", {"status": "suspended"}, by=student).status_code == 403
+    assert client.post("/api/admin/people/adm-student/extra", json={"requests": 50}, headers=student).status_code == 403
     assert put(client, "adm-student", "tier", {"tier": "plus"}, by=student).status_code == 403
     assert find(client, target)["people"][0]["status"] == "active"
 
@@ -75,7 +76,8 @@ def test_nothing_private_is_shown(client, db, someone):
                put(client, who, "tier", {"tier": "plus"}), put(client, who, "status", {"status": "active"})]
     assert all(r.status_code == 200 and secret not in r.text for r in replies)
     assert set(replies[0].json()["people"][0]) == {
-        "user_id", "email", "role", "status", "tier", "tier_until", "joined", "last_seen", "ai_requests"}
+        "user_id", "email", "role", "status", "tier", "tier_until", "joined", "last_seen", "ai_requests",
+        "extra_requests", "asked_at"}
 
 
 def test_a_long_list_is_cut_short_and_says_so(client, someone, monkeypatch):
@@ -101,6 +103,23 @@ def test_changing_a_tier(client, db, someone):
     assert (res.json()["tier"], res.json()["tier_until"]) == ("free", None)
     assert tier_of(client, who) == "free"
     assert put(client, who, "tier", {"tier": "complimentary"}).json()["tier_until"] is None
+
+
+def test_people_asking_for_more_come_first(client, db, someone):
+    for who, asking in (("adm-ask-a", False), ("adm-ask-b", True), ("adm-ask-c", False)):
+        someone(who, asking=asking, asked_at=utcnow() if asking else None, last_seen_at=utcnow())
+    me = client.get("/api/me", headers=ADMIN).json()
+    first = find(client, "adm-ask")["people"][0]
+    assert first["user_id"] == "adm-ask-b" and first["asked_at"]
+
+    def give(n):
+        return client.post("/api/admin/people/adm-ask-b/extra", json={"requests": n}, headers=ADMIN)
+
+    assert give(10).json()["extra_requests"] == 10
+    assert client.get("/api/me", headers=ADMIN).json()["waiting"] == me["waiting"] - 1
+    assert give(5).json()["extra_requests"] == 15  # added to what they have, asked for or not
+    assert give(-1).status_code == 422 and give(501).status_code == 422
+    assert "waiting" not in client.get("/api/me", headers=headers("adm-ask-a")).json()
 
 
 def test_bad_changes_are_refused(client, someone):

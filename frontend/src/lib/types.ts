@@ -18,13 +18,21 @@ export interface Me {
   user_id: string
   role: 'student' | 'admin'
   tier: TierName
+  /** Admins only: how many people have asked for more AI and not had an answer. */
+  waiting?: number
 }
 
-/** How much AI someone may use: `limit` requests a day or in total (null = no limit). */
+/** How much AI someone may use: `limit` requests a day or a week (null = no limit). */
 export interface Allowance {
   limit: number | null
+  period: 'day' | 'week'
+  /** What's left, with any extras. */
   remaining: number | null
-  period: 'day' | 'total'
+  /** Given by an admin; used after the limit, and they don't expire. */
+  extra: number
+  /** They've asked for more and are waiting for an answer. */
+  asking: boolean
+  can_ask: boolean
 }
 
 export interface Plan {
@@ -43,6 +51,9 @@ export interface Person extends Me {
   joined: string
   last_seen: string | null
   ai_requests: { today: number; last_30_days: number; total: number }
+  extra_requests: number
+  /** When they asked for more AI, until it's answered. */
+  asked_at: string | null
 }
 
 export interface People {

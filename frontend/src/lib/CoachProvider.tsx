@@ -45,7 +45,9 @@ export function CoachProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [allowance, setAllowance] = useState<Allowance | null>(null)
   const setRemaining = useCallback(
-    (remaining: number | null) => setAllowance((a) => a && { ...a, remaining }),
+    // Extras are used last, so what's left can't include more of them than that.
+    (remaining: number | null) =>
+      setAllowance((a) => a && { ...a, remaining, extra: Math.min(a.extra, remaining ?? a.extra) }),
     [],
   )
   const [queued, setQueued] = useState<string | null>(null)
@@ -59,7 +61,7 @@ export function CoachProvider({ children }: { children: ReactNode }) {
       .then((res) => {
         if (cancelled) return
         setMessages(res.messages)
-        setAllowance({ limit: res.limit, remaining: res.remaining, period: res.period })
+        setAllowance(res)
       })
       .catch(() => {
         /* no saved chat to show: start empty */
@@ -69,6 +71,17 @@ export function CoachProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [ai_enabled, loaded])
+
+  // Out for the week: look again when they come back to the tab, in case more were given or it's a new week.
+  const out = usedUp(allowance)
+  useEffect(() => {
+    if (!out) return
+    const check = () => {
+      if (document.visibilityState === 'visible') api.plan().then((p) => setAllowance(p.ai), () => {})
+    }
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [out])
 
   const send = useCallback(
     async (text: string) => {
@@ -150,8 +163,8 @@ export function CoachProvider({ children }: { children: ReactNode }) {
   }, [queued, loaded, busy, send])
 
   const value = useMemo(
-    () => ({ page, setPage, open, setOpen, messages, loaded, busy, status, error, allowance, setRemaining, send, clear, ask }),
-    [page, open, setOpen, messages, loaded, busy, status, error, allowance, setRemaining, send, clear, ask],
+    () => ({ page, setPage, open, setOpen, messages, loaded, busy, status, error, allowance, setAllowance, setRemaining, send, clear, ask }),
+    [page, open, setOpen, messages, loaded, busy, status, error, allowance, setAllowance, setRemaining, send, clear, ask],
   )
   return <CoachContext.Provider value={value}>{children}</CoachContext.Provider>
 }

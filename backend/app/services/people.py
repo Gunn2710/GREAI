@@ -37,6 +37,8 @@ def _out(db: Session, people: list[Account]) -> list[dict]:
             "joined": p.created_at.isoformat(),
             "last_seen": p.last_seen_at.isoformat() if p.last_seen_at else None,
             "ai_requests": {"today": used_today, "last_30_days": used_month, "total": used_ever},
+            "extra_requests": p.extra_requests,
+            "asked_at": p.asked_at.isoformat() if p.asking and p.asked_at else None,  # while it's unanswered
         })
     return out
 
@@ -46,7 +48,7 @@ def find(db: Session, search: str) -> dict:
     if search:
         query = query.where(or_(Account.email.icontains(search, autoescape=True),
                                 Account.user_id.icontains(search, autoescape=True)))
-    shown = db.scalars(query.order_by(Account.last_seen_at.desc().nulls_last(), Account.user_id).limit(PAGE)).all()
+    shown = db.scalars(query.order_by(Account.asking.desc(), Account.last_seen_at.desc().nulls_last(), Account.user_id).limit(PAGE)).all()
     return {"people": _out(db, list(shown)),
             "total": db.scalar(select(func.count()).select_from(query.subquery()))}
 
@@ -61,6 +63,20 @@ def set_tier(db: Session, person: Account, tier: str, until: date | None) -> dic
     person.granted_until = None if free else ends
     db.commit()
     return _out(db, [person])[0]
+
+
+def answer_request(db: Session, person: Account, extra: int) -> dict:
+    """Give someone extra AI requests (0 declines), whether or not they asked."""
+    person.extra_requests = Account.extra_requests + extra  # added in the database: they may be using one right now
+    person.asking = False
+    db.commit()
+    db.refresh(person)
+    return _out(db, [person])[0]
+
+
+def waiting(db: Session) -> int:
+    """How many people have asked for more and not had an answer."""
+    return db.scalar(select(func.count()).select_from(Account).where(Account.asking))
 
 
 def set_status(db: Session, person: Account, value: str, by: Account) -> dict:

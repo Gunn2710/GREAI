@@ -27,6 +27,7 @@ export interface CoachState {
   error: string | null
   /** The AI requests this student may make and has left; null until the chat is loaded. */
   allowance: Allowance | null
+  setAllowance: (allowance: Allowance) => void
   /** Note what's left after using AI somewhere else (a mnemonic). */
   setRemaining: (remaining: number | null) => void
   /** Send a message; resolves false if it failed (the chat is left as it was). */
@@ -37,8 +38,8 @@ export interface CoachState {
   ask: (text: string) => void
 }
 
-/** Out of AI requests for good (Free), not just until tomorrow. */
-export const usedUp = (a: Allowance | null) => a?.period === 'total' && a.remaining === 0
+/** Out of AI requests for the week (Free), not just until tomorrow. */
+export const usedUp = (a: Allowance | null) => a?.period === 'week' && a.remaining === 0
 
 export const CoachContext = createContext<CoachState | null>(null)
 

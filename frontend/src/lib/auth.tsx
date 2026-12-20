@@ -1,6 +1,6 @@
 import { SignIn, SignOutButton, UserButton, useAuth, useUser } from '@clerk/react'
 import { GraduationCap } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AppLoading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,7 +16,7 @@ type Access = 'checking' | 'approved' | 'denied' | 'suspended' | 'paused'
 const REFUSED: Record<string, Access> = { [SUSPENDED]: 'suspended', [SIGNUPS_PAUSED]: 'paused' }
 
 /** Asks the server whether this user may use the app, and as what. */
-function useAccess(who: string | null | undefined): { state: Access; me: Me | null } {
+function useAccess(who: string | null | undefined): { state: Access; me: Me | null; refresh: () => void } {
   const [access, setAccess] = useState<{ who: string; state: Access; me: Me | null } | null>(null)
 
   useEffect(() => {
@@ -37,7 +37,11 @@ function useAccess(who: string | null | undefined): { state: Access; me: Me | nu
     }
   }, [who])
 
-  return access && access.who === who ? access : { state: 'checking', me: null }
+  const refresh = useCallback(() => {
+    api.me().then((me) => setAccess((a) => a && { ...a, me }), () => {})
+  }, [])
+
+  return access && access.who === who ? { ...access, refresh } : { state: 'checking', me: null, refresh }
 }
 
 /** Shows Clerk's sign-in until there is a session, checks with the API that
@@ -52,7 +56,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setTokenProvider(() => getToken())
   }
 
-  const { state, me } = useAccess(isSignedIn ? userId : null)
+  const { state, me, refresh } = useAccess(isSignedIn ? userId : null)
 
   if (!isLoaded || (isSignedIn && state === 'checking')) {
     return <AppLoading />
@@ -76,12 +80,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </Refused>
     )
   }
-  return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>
+  return <AccountContext.Provider value={{ me, refresh }}>{children}</AccountContext.Provider>
 }
 
 /** The same check without sign-in (dev mode), for the user id picked in Settings. */
 export function DevGate({ children }: { children: ReactNode }) {
-  const { state, me } = useAccess(getDevUser())
+  const { state, me, refresh } = useAccess(getDevUser())
   if (state === 'checking') return <AppLoading />
   if (state === 'suspended') {
     const switchBack = () => {
@@ -90,7 +94,7 @@ export function DevGate({ children }: { children: ReactNode }) {
     }
     return <Suspended action={<Button onClick={switchBack}>Switch to dev-user</Button>} />
   }
-  return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>
+  return <AccountContext.Provider value={{ me, refresh }}>{children}</AccountContext.Provider>
 }
 
 function NotApproved() {
