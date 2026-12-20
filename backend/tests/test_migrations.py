@@ -65,6 +65,22 @@ def test_interrupted_first_migration_is_recovered():
         assert MigrationContext.configure(conn).get_current_revision() == HEAD
 
 
+def test_older_code_starts_on_a_newer_database(caplog):
+    """After a rollback the database has a migration this code doesn't know:
+    start anyway, and leave the schema and its recorded revision alone."""
+    newer = legacy_database("newer")
+    init_db(newer)
+    with newer.begin() as conn:
+        conn.execute(text("UPDATE alembic_version SET version_num = 'from_the_future'"))
+        conn.execute(text("CREATE TABLE added_later (id INTEGER PRIMARY KEY)"))
+    tables = set(inspect(newer).get_table_names())
+    init_db(newer)
+    with newer.connect() as conn:
+        assert MigrationContext.configure(conn).get_current_revision() == "from_the_future"
+    assert set(inspect(newer).get_table_names()) == tables
+    assert "from_the_future" in caplog.text
+
+
 def test_row_level_security(client):
     with engine.connect() as conn:
         rows = dict(conn.execute(text(

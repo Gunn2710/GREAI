@@ -63,6 +63,7 @@ Both are switched on by configuration alone. Settings go in the root `.env` (tem
 Notes:
 - **Row-level security.** Every table has RLS enabled with no policies. That blocks Supabase's auto-generated Data API (anyone with the anon key) from reading app data. The backend connects as the table owner, so RLS doesn't apply to it. All data access goes through FastAPI; the frontend never talks to Supabase directly. New tables must enable RLS in their migration (see `0007_word_sentences.py`); `test_row_level_security` checks every table.
 - **Changing models.** After editing `app/models.py`, run `alembic revision --autogenerate -m "..."` from `backend/`. The test `test_migrations_match_models` fails if you forget.
+- **Rolling back.** If the database has a migration the code doesn't know, the backend logs a warning and starts without migrating, so an earlier release can run again (Vercel's rollback). Each migration therefore has to work with the previous release's code too: give a new required column a server default, and don't drop or rename anything the previous release still uses. Don't run a downgrade on the live database; it deletes data.
 
 ### Clerk
 

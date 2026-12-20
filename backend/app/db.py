@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -10,6 +11,8 @@ from app.secrets_config import get_secrets
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 BASELINE_REVISION = "0001"
+
+log = logging.getLogger("uvicorn.error")
 
 
 class Base(DeclarativeBase):
@@ -67,9 +70,14 @@ def init_db(target: Engine | None = None) -> None:
 
     Databases created before migrations existed (the old create_all dev setup)
     match the baseline revision exactly, so they are stamped and then upgraded.
+
+    A revision this code doesn't know means the database is ahead of it, as after
+    rolling back a release. It is left as it is: migrations have to keep working
+    with the previous release's code (see "Rolling back" in DEVELOPMENT.md).
     """
     from alembic import command
     from alembic.migration import MigrationContext
+    from alembic.script import ScriptDirectory
 
     from app import models  # noqa: F401  (registers tables)
 
@@ -82,4 +90,9 @@ def init_db(target: Engine | None = None) -> None:
     # alembic_version table, e.g. from an interrupted first run, counts too).
     if app_tables and current is None:
         command.stamp(cfg, BASELINE_REVISION)
+    known = {script.revision for script in ScriptDirectory.from_config(cfg).walk_revisions()}
+    if current is not None and current not in known:
+        log.warning("The database is at migration %s, which this code doesn't have; starting without migrating",
+                    current)
+        return
     command.upgrade(cfg, "head")

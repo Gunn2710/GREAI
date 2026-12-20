@@ -14,6 +14,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon-sm"
+      className="size-10 sm:size-8"
       onClick={() => setTheme(next)}
       title={`Theme: ${THEME_LABEL[theme]} (click for ${THEME_LABEL[next]})`}
       aria-label={`Theme: ${THEME_LABEL[theme]}. Switch to ${THEME_LABEL[next]}`}
@@ -28,7 +29,10 @@ export function ThemePicker() {
   const [theme, setTheme] = useTheme()
   return (
     <Tabs value={theme} onValueChange={(v) => setTheme(v as Theme)}>
-      <TabsList aria-label="Theme">
+      <TabsList
+        className="group-data-[orientation=horizontal]/tabs:h-12 sm:group-data-[orientation=horizontal]/tabs:h-9"
+        aria-label="Theme"
+      >
         {THEMES.map((t) => {
           const Icon = ICON[t]
           return (
@@ -48,7 +52,10 @@ export function AccentPicker() {
   const [accent, setAccent] = useAccent()
   return (
     <Tabs value={accent} onValueChange={(v) => setAccent(v as Accent)}>
-      <TabsList aria-label="Accent color">
+      <TabsList
+        className="group-data-[orientation=horizontal]/tabs:h-12 sm:group-data-[orientation=horizontal]/tabs:h-9"
+        aria-label="Accent color"
+      >
         {ACCENTS.map((a) => (
           <TabsTrigger key={a} value={a} className="px-3">
             {/* data-accent gives the dot that accent's hue, whatever the page's accent is. */}
